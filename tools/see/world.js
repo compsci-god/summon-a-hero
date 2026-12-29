@@ -157,24 +157,66 @@ async function paint(part) {
     material.emissive=color(part.glow[2]);
     material.emissiveIntensity=part.glow[1];
   }
+  const studs=part.studs==="top" || part.studs==="all" ? part.studs : null;
+  const studVert=studs ? `#include <begin_vertex>
+#ifdef USE_INSTANCING
+vec3 studScale=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+#else
+vec3 studScale=vec3(1.0);
+#endif
+vStudPos=(position+0.5)*studScale;
+vLocalNormal=normal;` : null;
+  const studFrag=studs ? `
+{
+  vec3 an=abs(vLocalNormal);
+  vec2 studUv=an.y>=max(an.x,an.z) ? vStudPos.xz : (an.x>=an.z ? vStudPos.zy : vStudPos.xy);
+  vec2 fw=fwidth(studUv);
+  float pixelScale=max(fw.x,fw.y);
+  float studMask=${studs==="all" ? "step(0.35,max(max(an.x,an.z),vLocalNormal.y))" : "step(0.35,vLocalNormal.y)"};
+  float studFade=studMask*(1.0-smoothstep(0.18,0.50,pixelScale));
+  if(studFade>0.001) {
+    vec2 cell=fract(studUv)-0.5;
+    vec2 p=abs(cell);
+    float edgeDist=max(p.x,p.y);
+    // Match Roblox's classic square stud proportions (~0.46 stud wide with a thin bevel).
+    float corner=max(0.025-abs(p.x-p.y),0.0);
+    float d=edgeDist+corner*corner/(4.0*0.025);
+    float aa=max(0.65*pixelScale,0.003);
+    float cap=1.0-smoothstep(0.175-aa,0.175+aa,d);
+    float base=1.0-smoothstep(0.23-aa,0.23+aa,d);
+    float shadow=1.0-smoothstep(0.23-aa,0.265+aa,d)-base;
+    // Local +Z points down the top face, while +Y points up the sides.
+    float up=an.y>=max(an.x,an.z) ? -1.0 : 1.0;
+    float blend=max(0.03,aa);
+    float xFace=smoothstep(-blend,blend,p.x-p.y);
+    float light=mix(up*sign(cell.y),-sign(cell.x),xFace);
+    float seam=smoothstep(0.475-aa,0.50+aa,edgeDist)*(1.0-smoothstep(0.04,0.18,pixelScale));
+    float studShade=1.0+0.05*cap+(base-cap)*light*0.24-shadow*0.16-seam*0.05;
+    diffuseColor.rgb*=mix(1.0,studShade,studFade);
+  }
+}` : "";
   material.onBeforeCompile=shader=>{
     shader.uniforms.tint={value:color(part.tint ?? [1,1,1])};
+    if(studs) {
+      shader.vertexShader="varying vec3 vStudPos;\nvarying vec3 vLocalNormal;\n"+shader.vertexShader
+        .replace("#include <begin_vertex>",studVert);
+    }
     // An overlaid picture covers the part's color by its own alpha, instead of being multiplied.
-    shader.fragmentShader="uniform vec3 tint;\n"+shader.fragmentShader
+    shader.fragmentShader="uniform vec3 tint;\n"+(studs ? "varying vec3 vStudPos;\nvarying vec3 vLocalNormal;\n" : "")+shader.fragmentShader
       .replace("#include <map_fragment>","")
       .replace("#include <color_fragment>",`diffuseColor.rgb*=vColor.rgb;
 #ifdef USE_MAP
 vec4 pic=texture2D(map,vMapUv);
 ${part.alpha==="Transparency" ? "diffuseColor.rgb*=pic.rgb*tint; diffuseColor.a*=pic.a;" :
   part.alpha==="TintMask" ? "diffuseColor.rgb=mix(pic.rgb,pic.rgb*diffuseColor.rgb,pic.a);" : "diffuseColor.rgb=mix(diffuseColor.rgb,pic.rgb*tint,pic.a);"}
-#endif`)
+#endif${studFrag}`)
       // The hemisphere already lights the shade of every part. The reflections only add their shine.
       .replace("#include <lights_fragment_maps>","vec3 shade=irradiance;\n#include <lights_fragment_maps>\nirradiance=shade;")
       .replace("#include <emissivemap_fragment>",(neon ? "totalEmissiveRadiance+=diffuseColor.rgb*3.2; diffuseColor.rgb*=.15;\n" : "")+"#include <emissivemap_fragment>")
       // The glow would spread a single broken pixel over the whole picture.
       .replace("#include <dithering_fragment>","if(any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor=vec4(diffuseColor.rgb*.5,1.); gl_FragColor.rgb=min(gl_FragColor.rgb,vec3(12.));");
   };
-  material.customProgramCacheKey=()=>[part.alpha,neon].join();
+  material.customProgramCacheKey=()=>[part.alpha,neon,part.studs ?? ""].join();
   return material;
 }
 
@@ -420,7 +462,7 @@ async function solids(scene,list) {
   }
   const groups=new Map();
   for(const part of list) {
-    const key=JSON.stringify([part.mesh ?? part.shape,part.picture,part.normal,part.orm,part.alpha,part.tint,part.glow,part.clear,part.both,part.flat,part.shine,rough[part.material],part.material==="Neon",part.material==="Metal"]);
+    const key=JSON.stringify([part.mesh ?? part.shape,part.picture,part.normal,part.orm,part.alpha,part.tint,part.glow,part.clear,part.both,part.flat,part.shine,rough[part.material],part.material==="Neon",part.material==="Metal",part.studs ?? null]);
     if(!groups.has(key)) groups.set(key,[]);
     groups.get(key).push(part);
   }

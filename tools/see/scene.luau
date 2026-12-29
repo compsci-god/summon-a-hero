@@ -47,6 +47,11 @@ local function numbers(value: any): any
 	return points
 end
 
+local function isStudSurface(surface: any): boolean
+	local name = word(surface)
+	return name == "Studs" or name == "Inlet"
+end
+
 local function part(parts: { any }, item: any)
 	local clear = 1 - (1 - (item.Transparency or 0)) * (1 - (item.LocalTransparencyModifier or 0))
 	if clear >= 0.98 or string.find(tostring(item.Material), "ForceField") then
@@ -57,6 +62,20 @@ local function part(parts: { any }, item: any)
 	local localSkin = skin and string.match(tostring(skin.ColorMap), "^local://")
 	local shape = item:FindFirstChildOfClass("SpecialMesh")
 	local class = item.ClassName
+	local materialName = word(item.Material)
+	local studs: string? = nil
+	if materialName == nil or materialName == "Plastic" then
+		if
+			isStudSurface(item.FrontSurface)
+			or isStudSurface(item.BackSurface)
+			or isStudSurface(item.LeftSurface)
+			or isStudSurface(item.RightSurface)
+		then
+			studs = "all"
+		elseif isStudSurface(item.TopSurface) then
+			studs = "top"
+		end
+	end
 	table.insert(parts, {
 		name = item.Name,
 		shape = if class == "WedgePart" or class == "CornerWedgePart"
@@ -67,7 +86,8 @@ local function part(parts: { any }, item: any)
 		frame = frame(item.CFrame),
 		size = vector(if shape and shape.Scale then item.Size * shape.Scale else item.Size),
 		color = color(item.Color),
-		material = word(item.Material),
+		material = materialName,
+		studs = studs,
 		clear = if clear > 0 then number(clear) else nil,
 		shine = if (item.Reflectance or 0) > 0 then number(item.Reflectance) else nil,
 		picture = id(skin and skin.ColorMap) or id(item.TextureID),

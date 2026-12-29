@@ -89,8 +89,9 @@ export async function see(root,options={}) {
       cwd:root,windowsHide:true,maxBuffer:1e8,env:{...process.env,PATH:join(homedir(),".rokit","bin")+delimiter+process.env.PATH},
     })).stdout;
     const world={};
-    if(refresh) await pull({launch:true});
-    const map=show==="windows" ? null : mapPlace();
+    const hasFarm=existsSync(join(root,"src","shared","Families.luau"));
+    if(refresh && hasFarm) await pull({launch:true});
+    const map=show==="windows" || !hasFarm ? null : mapPlace();
     // A new code-only checkout has no local meshes. Only the dedicated stand
     // preview needs to start Blender. Other flows can use the existing cache.
     const pedestals=join(root,"tools","pedestals.mjs");
@@ -134,20 +135,22 @@ export async function see(root,options={}) {
       return {report,images:[]};
     }
     const lacking=[];
+    const hasScenes=shots.some(s=>Boolean(s.world));
+    const drawWorld=show!=="windows" && Boolean(map || hasScenes);
     let ownBrowser=null;
     const activeBrowser=async ()=>{
       if(options.browser) return options.browser;
-      if(!ownBrowser) ownBrowser=await openBrowser({work,graphics:Boolean(map)});
+      if(!ownBrowser) ownBrowser=await openBrowser({work,graphics:drawWorld});
       return ownBrowser;
     };
     try {
-      if(map) {
+      if(drawWorld) {
         // Before the world is drawn, so nothing is fetched or drawn for windows that will not show.
         if(show==="world") for(const shot of shots) shot.tree={children:[]};
         await collect(needs(shots),false).catch(error=>world.unread={reason:error.message});
         lacking.push(...await drawWorlds(shots,{root,uploads,work,browser:await activeBrowser()}));
-        if(lacking.some(s=>/^(mesh|image) /.test(s))) world.hint="Run node tools/map.mjs to refresh cached models and images.";
-        Object.assign(world,{mapSaved:map.saved,...map.missing.length ? {notInMap:map.missing} : {}});
+        if(map && lacking.some(s=>/^(mesh|image) /.test(s))) world.hint="Run node tools/map.mjs to refresh cached models and images.";
+        if(map) Object.assign(world,{mapSaved:map.saved,...map.missing.length ? {notInMap:map.missing} : {}});
         if(show==="world") for(const shot of shots) shot.labels=shot.labels.filter(l=>!l.prompt);
       } else if(show!=="windows") world.hint="Only the windows are drawn, because this PC has no copy of the map. Run node tools/map.mjs to save one.";
       if(Object.keys(world.unread ?? {}).length===0) delete world.unread;

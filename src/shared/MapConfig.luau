@@ -1,0 +1,34 @@
+--!strict
+local MapConfig = {}
+
+MapConfig.spawn = CFrame.new(0, 0.5, 28)
+MapConfig.entranceZ = -76
+MapConfig.stageLength = 120
+MapConfig.laneHalfWidth = 28
+MapConfig.stages = {
+	"Emerald Meadow",
+	"Sunbaked Dunes",
+	"Frostpeak Pass",
+	"Shadowfen Ruins",
+	"Ember Citadel",
+}
+
+MapConfig.plots = {
+	{ x = -72, z = 48, color = Color3.fromHex("ec4540") },
+	{ x = 72, z = 48, color = Color3.fromHex("2388ed") },
+	{ x = -72, z = 0, color = Color3.fromHex("16b571") },
+	{ x = 72, z = 0, color = Color3.fromHex("ffa42b") },
+	{ x = -72, z = -48, color = Color3.fromHex("9954ed") },
+	{ x = 72, z = -48, color = Color3.fromHex("f6559b") },
+}
+
+function MapConfig.getZoneAtZ(z: number): string
+	if z > MapConfig.entranceZ then
+		return "Hub"
+	end
+	local stage = math.floor((MapConfig.entranceZ - z) / MapConfig.stageLength) + 1
+	stage = math.min(stage, #MapConfig.stages)
+	return string.format("Stage %d  •  %s", stage, MapConfig.stages[stage])
+end
+
+return MapConfig

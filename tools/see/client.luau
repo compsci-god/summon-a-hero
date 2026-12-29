@@ -192,7 +192,9 @@ function Client.open(
 	parts: { string }?
 ): any
 	local engine: any = Engine.new()
-	if parts then
+	local hasFarm = engine.exists("src/shared/Families")
+	local hasWorld = map ~= nil or not hasFarm
+	if parts and engine.exists("src/shared/Features") then
 		local on, names = table.clone(engine.require("src/shared/Features")), {}
 		for name in on do
 			table.insert(names, name)
@@ -231,7 +233,7 @@ function Client.open(
 	}
 	base.workspace = service("Workspace")
 	base.game.CreatorType = base.Enum.CreatorType.User
-	engine.settings.patient = map ~= nil
+	engine.settings.patient = hasWorld
 
 	local storage = service("ReplicatedStorage")
 	storage.Code = { Shared = engine.handle("src/shared") }
@@ -243,150 +245,174 @@ function Client.open(
 		end
 	end
 
-	if map then
+	if map and hasFarm then
 		Place.load(engine, map, {})
 		if not base.workspace:FindFirstChildOfClass("Terrain") then
 			new("Terrain").Parent = base.workspace
 		end
+	elseif not hasFarm then
+		if not base.workspace:FindFirstChildOfClass("Terrain") then
+			new("Terrain").Parent = base.workspace
+		end
+		local lighting = service("Lighting")
+		lighting.ClockTime = 14
+		lighting.Brightness = 2
+		lighting.Ambient = roblox.Color3.fromRGB(110, 110, 120)
+		lighting.OutdoorAmbient = roblox.Color3.fromRGB(130, 130, 140)
 	end
-	local effects = storage:FindFirstChild("GardenEffects")
-	if not effects then
-		effects = new("Folder")
-		effects.Name, effects.Parent = "GardenEffects", storage
-	end
-	local directory = ".cache/trophies/"
-	if fs.isFile(directory .. "manifest.json") then
-		local manifest: any = serde.decode("json", fs.readFile(directory .. "manifest.json"))
-		for _, key in
-			{ "Bronze", "Silver", "Gold", "TrophyPedestal1", "TrophyPedestal2", "TrophyPedestal3" }
-		do
-			local pedestal = string.match(key, "^TrophyPedestal") ~= nil
-			local name = if pedestal then key else "Tournament" .. key
-			local entry = manifest[key] or manifest[name]
-			if
-				entry
-				and fs.isFile(directory .. name .. ".mesh")
-				and fs.isFile(directory .. name .. ".rgba")
-			then
-				local existing = effects:FindFirstChild(name)
-				if existing then
-					existing:Destroy()
+	if hasFarm then
+		local effects = storage:FindFirstChild("GardenEffects")
+		if not effects then
+			effects = new("Folder")
+			effects.Name, effects.Parent = "GardenEffects", storage
+		end
+		local directory = ".cache/trophies/"
+		if fs.isFile(directory .. "manifest.json") then
+			local manifest: any = serde.decode("json", fs.readFile(directory .. "manifest.json"))
+			for _, key in
+				{
+					"Bronze",
+					"Silver",
+					"Gold",
+					"TrophyPedestal1",
+					"TrophyPedestal2",
+					"TrophyPedestal3",
+				}
+			do
+				local pedestal = string.match(key, "^TrophyPedestal") ~= nil
+				local name = if pedestal then key else "Tournament" .. key
+				local entry = manifest[key] or manifest[name]
+				if
+					entry
+					and fs.isFile(directory .. name .. ".mesh")
+					and fs.isFile(directory .. name .. ".rgba")
+				then
+					local existing = effects:FindFirstChild(name)
+					if existing then
+						existing:Destroy()
+					end
+					local size = entry.size
+					local mesh = new("MeshPart")
+					mesh.Name = name
+					mesh.MeshId = "local://trophies/" .. name
+					mesh.TextureID = mesh.MeshId
+					if pedestal then
+						mesh.Material = base.Enum.Material.Slate
+					else
+						mesh.Material, mesh.Reflectance = base.Enum.Material.Metal, 0.3
+					end
+					if entry.normal and entry.orm then
+						local skin = new("SurfaceAppearance")
+						skin.ColorMap = mesh.TextureID
+						skin.NormalMap = "local://trophies/" .. entry.normal
+						skin.RoughnessMap = "local://trophies/" .. entry.orm
+						skin.MetalnessMap = skin.RoughnessMap
+						skin.Parent = mesh
+					end
+					mesh.Color = roblox.Color3.new(1, 1, 1)
+					mesh.Size = roblox.Vector3.new(size[1], size[2], size[3])
+					mesh.CFrame = roblox.CFrame.new(0, size[2] / 2, 0)
+					mesh.Parent = effects
 				end
-				local size = entry.size
+			end
+		end
+		-- The pieces of the gardens, as src/server/Courtyard.luau leaves them after an import.
+		local courtyard = ".cache/courtyard/"
+		if fs.isFile(courtyard .. "manifest.json") then
+			local kit = new("Folder")
+			kit.Name, kit.Parent = "CourtyardKit", service("ServerStorage")
+			local manifest: any = serde.decode("json", fs.readFile(courtyard .. "manifest.json"))
+			for name, entry in manifest.pieces do
+				local size, middle = entry.size, entry.middle
 				local mesh = new("MeshPart")
 				mesh.Name = name
-				mesh.MeshId = "local://trophies/" .. name
-				mesh.TextureID = mesh.MeshId
-				if pedestal then
-					mesh.Material = base.Enum.Material.Slate
-				else
-					mesh.Material, mesh.Reflectance = base.Enum.Material.Metal, 0.3
-				end
-				if entry.normal and entry.orm then
+				mesh.MeshId = "local://courtyard/" .. string.gsub(name, " ", "")
+				mesh.Size = roblox.Vector3.new(size[1], size[2], size[3])
+				mesh.CFrame = roblox.CFrame.new(middle[1], middle[2], middle[3])
+				mesh.Color = roblox.Color3.new(1, 1, 1)
+				-- The others wear the valley's skins, which the server puts on.
+				if table.find(manifest.textures, entry.skin) then
 					local skin = new("SurfaceAppearance")
-					skin.ColorMap = mesh.TextureID
-					skin.NormalMap = "local://trophies/" .. entry.normal
-					skin.RoughnessMap = "local://trophies/" .. entry.orm
+					skin.ColorMap = "local://courtyard/" .. entry.skin
+					skin.NormalMap = skin.ColorMap .. "Normal"
+					skin.RoughnessMap = skin.ColorMap .. "ORM"
 					skin.MetalnessMap = skin.RoughnessMap
 					skin.Parent = mesh
 				end
+				mesh.Parent = kit
+			end
+		end
+		-- What turns up around a growing tomato, straight from Blender. See tools/growing.mjs.
+		for _, set in { "Common", "Vines", "Sun", "Lights" } do
+			local file = directory .. "Growing" .. set .. ".json"
+			if not fs.isFile(file) then
+				continue
+			end
+			local kit: any = serde.decode("json", fs.readFile(file))
+			for name, entry in kit do
+				if effects:FindFirstChild(name) then
+					continue
+				end
+				local mesh = new("MeshPart")
+				mesh.Name, mesh.MeshId = name, "local://trophies/" .. name
+				mesh.Material = base.Enum.Material.SmoothPlastic
 				mesh.Color = roblox.Color3.new(1, 1, 1)
-				mesh.Size = roblox.Vector3.new(size[1], size[2], size[3])
-				mesh.CFrame = roblox.CFrame.new(0, size[2] / 2, 0)
+				mesh.DoubleSided = entry.both
+				local skin = new("SurfaceAppearance")
+				local maps = "local://trophies/" .. entry.skin .. "_"
+				skin.ColorMap = maps .. "color"
+				for _, map in entry.maps do
+					if map == "normal" then
+						skin.NormalMap = maps .. map
+					elseif map == "orm" then
+						skin.RoughnessMap, skin.MetalnessMap = maps .. map, maps .. map
+					elseif map == "glow" then
+						skin.EmissiveMaskContent = maps .. map
+					end
+				end
+				if entry.clear then
+					skin.AlphaMode = base.Enum.AlphaMode.Transparency
+				end
+				skin.Parent = mesh
+				mesh.Size = roblox.Vector3.new(table.unpack(entry.size))
+				mesh.CFrame = roblox.CFrame.new(table.unpack(entry.middle))
 				mesh.Parent = effects
 			end
 		end
-	end
-	-- The pieces of the gardens, as src/server/Courtyard.luau leaves them after an import.
-	local courtyard = ".cache/courtyard/"
-	if fs.isFile(courtyard .. "manifest.json") then
-		local kit = new("Folder")
-		kit.Name, kit.Parent = "CourtyardKit", service("ServerStorage")
-		local manifest: any = serde.decode("json", fs.readFile(courtyard .. "manifest.json"))
-		for name, entry in manifest.pieces do
-			local size, middle = entry.size, entry.middle
-			local mesh = new("MeshPart")
-			mesh.Name = name
-			mesh.MeshId = "local://courtyard/" .. string.gsub(name, " ", "")
-			mesh.Size = roblox.Vector3.new(size[1], size[2], size[3])
-			mesh.CFrame = roblox.CFrame.new(middle[1], middle[2], middle[3])
-			mesh.Color = roblox.Color3.new(1, 1, 1)
-			-- The others wear the valley's skins, which the server puts on.
-			if table.find(manifest.textures, entry.skin) then
-				local skin = new("SurfaceAppearance")
-				skin.ColorMap = "local://courtyard/" .. entry.skin
-				skin.NormalMap = skin.ColorMap .. "Normal"
-				skin.RoughnessMap = skin.ColorMap .. "ORM"
-				skin.MetalnessMap = skin.RoughnessMap
-				skin.Parent = mesh
-			end
-			mesh.Parent = kit
+		if not effects:FindFirstChild("TrophyIconsAtlas") then
+			local sheet = new("ImageLabel")
+			sheet.Name, sheet.Image, sheet.Parent =
+				"TrophyIconsAtlas", "local://TrophyIcons.png", effects
 		end
-	end
-	-- What turns up around a growing tomato, straight from Blender. See tools/growing.mjs.
-	for _, set in { "Common", "Vines", "Sun", "Lights" } do
-		local file = directory .. "Growing" .. set .. ".json"
-		if not fs.isFile(file) then
-			continue
+		local uploads = process.env.ROBLOX_UPLOADS or "C:/Dev/roblox-uploads/AutomatoesSimulator"
+		if
+			not effects:FindFirstChild("DockIconsAtlas") and fs.isFile(uploads .. "/UI/UiDock.png")
+		then
+			local sheet = new("ImageLabel")
+			sheet.Name, sheet.Image, sheet.Parent = "DockIconsAtlas", "local://UiDock.png", effects
 		end
-		local kit: any = serde.decode("json", fs.readFile(file))
-		for name, entry in kit do
-			if effects:FindFirstChild(name) then
-				continue
-			end
-			local mesh = new("MeshPart")
-			mesh.Name, mesh.MeshId = name, "local://trophies/" .. name
-			mesh.Material = base.Enum.Material.SmoothPlastic
-			mesh.Color = roblox.Color3.new(1, 1, 1)
-			mesh.DoubleSided = entry.both
-			local skin = new("SurfaceAppearance")
-			local maps = "local://trophies/" .. entry.skin .. "_"
-			skin.ColorMap = maps .. "color"
-			for _, map in entry.maps do
-				if map == "normal" then
-					skin.NormalMap = maps .. map
-				elseif map == "orm" then
-					skin.RoughnessMap, skin.MetalnessMap = maps .. map, maps .. map
-				elseif map == "glow" then
-					skin.EmissiveMaskContent = maps .. map
-				end
-			end
-			if entry.clear then
-				skin.AlphaMode = base.Enum.AlphaMode.Transparency
-			end
-			skin.Parent = mesh
-			mesh.Size = roblox.Vector3.new(table.unpack(entry.size))
-			mesh.CFrame = roblox.CFrame.new(table.unpack(entry.middle))
-			mesh.Parent = effects
+		if
+			not effects:FindFirstChild("HudIconsAtlas") and fs.isFile(uploads .. "/UI/UiHud.png")
+		then
+			local sheet = new("ImageLabel")
+			sheet.Name, sheet.Image, sheet.Parent = "HudIconsAtlas", "local://UiHud.png", effects
 		end
-	end
-	if not effects:FindFirstChild("TrophyIconsAtlas") then
-		local sheet = new("ImageLabel")
-		sheet.Name, sheet.Image, sheet.Parent =
-			"TrophyIconsAtlas", "local://TrophyIcons.png", effects
-	end
-	local uploads = process.env.ROBLOX_UPLOADS or "C:/Dev/roblox-uploads/AutomatoesSimulator"
-	if not effects:FindFirstChild("DockIconsAtlas") and fs.isFile(uploads .. "/UI/UiDock.png") then
-		local sheet = new("ImageLabel")
-		sheet.Name, sheet.Image, sheet.Parent = "DockIconsAtlas", "local://UiDock.png", effects
-	end
-	if not effects:FindFirstChild("HudIconsAtlas") and fs.isFile(uploads .. "/UI/UiHud.png") then
-		local sheet = new("ImageLabel")
-		sheet.Name, sheet.Image, sheet.Parent = "HudIconsAtlas", "local://UiHud.png", effects
-	end
-	if
-		not effects:FindFirstChild("ShortcutIconsAtlas")
-		and fs.isFile(uploads .. "/UI/UiShortcuts.png")
-	then
-		local sheet = new("ImageLabel")
-		sheet.Name, sheet.Image, sheet.Parent =
-			"ShortcutIconsAtlas", "local://UiShortcuts.png", effects
-	end
-	if
-		not effects:FindFirstChild("HotbarIconsAtlas") and fs.isFile(uploads .. "/UI/UiHotbar.png")
-	then
-		local sheet = new("ImageLabel")
-		sheet.Name, sheet.Image, sheet.Parent = "HotbarIconsAtlas", "local://UiHotbar.png", effects
+		if
+			not effects:FindFirstChild("ShortcutIconsAtlas")
+			and fs.isFile(uploads .. "/UI/UiShortcuts.png")
+		then
+			local sheet = new("ImageLabel")
+			sheet.Name, sheet.Image, sheet.Parent =
+				"ShortcutIconsAtlas", "local://UiShortcuts.png", effects
+		end
+		if
+			not effects:FindFirstChild("HotbarIconsAtlas")
+			and fs.isFile(uploads .. "/UI/UiHotbar.png")
+		then
+			local sheet = new("ImageLabel")
+			sheet.Name, sheet.Image, sheet.Parent =
+				"HotbarIconsAtlas", "local://UiHotbar.png", effects
+		end
 	end
 	local http = service("HttpService")
 	http.JSONEncode = function(_, value)
@@ -625,13 +651,13 @@ function Client.open(
 			return function() end
 		end,
 	})
-	if not map then
+	if not map and hasFarm then
 		engine.overrides["src/client/world"] = world
 	end
 
-	for _, remote in storage:GetChildren() do
+	local function wireRemote(remote: any)
 		if remote.ClassName ~= "RemoteEvent" then
-			continue
+			return
 		end
 		remote.FireServer = function(_, ...)
 			engine.later(lag, function(...)
@@ -651,6 +677,12 @@ function Client.open(
 			remote:FireAllClients(...)
 		end
 	end
+	for _, remote in storage:GetChildren() do
+		wireRemote(remote)
+	end
+	if not hasFarm then
+		storage.DescendantAdded:Connect(wireRemote)
+	end
 
 	local t: any = { screen = screen.name, player = player }
 	local desk: any
@@ -666,20 +698,25 @@ function Client.open(
 		check()
 	end
 
-	local Farm = engine.require("src/shared/Families")
-	local Wire = engine.require("src/shared/Wire")
-	local state = Farm.new()
-	t.hasWorld = map ~= nil
-	t.farm, t.rules = state, Farm
-	engine.overrides["src/server/Saves"] = {
-		active = function()
-			return true
-		end,
-		open = function(_, ready)
-			engine.later(lag, ready, state)
-		end,
-		close = function() end,
-	}
+	t.hasWorld = hasWorld
+	local Farm: any = nil
+	local Wire: any = nil
+	local state: any = nil
+	if hasFarm then
+		Farm = engine.require("src/shared/Families")
+		Wire = engine.require("src/shared/Wire")
+		state = Farm.new()
+		t.farm, t.rules = state, Farm
+		engine.overrides["src/server/Saves"] = {
+			active = function()
+				return true
+			end,
+			open = function(_, ready)
+				engine.later(lag, ready, state)
+			end,
+			close = function() end,
+		}
+	end
 
 	-- What the server calls time. The same moment of the day on every run, until t.time.
 	local since = 0
@@ -687,75 +724,96 @@ function Client.open(
 		return since + engine.now()
 	end
 	local function needsWorld()
-		assert(map, "The 3D world is not part of this run")
+		assert(hasWorld, "The 3D world is not part of this run")
 	end
 	-- Moves the sun: 0 to 24, as on the clock of Lighting.
 	function t.time(hour: number)
 		needsWorld()
-		local Day = engine.require("src/client/world/Day")
-		local best = math.huge
-		for second = 0, Day.length do
-			local off = math.abs((Day.clock(second) - hour + 12) % 24 - 12)
-			if off < best then
-				best, since = off, second - engine.now()
+		if engine.exists("src/client/world/Day") then
+			local Day = engine.require("src/client/world/Day")
+			local best = math.huge
+			for second = 0, Day.length do
+				local off = math.abs((Day.clock(second) - hour + 12) % 24 - 12)
+				if off < best then
+					best, since = off, second - engine.now()
+				end
 			end
+		else
+			service("Lighting").ClockTime = hour
 		end
 	end
 
-	if map then
-		if engine.exists("src/client/world/Day") then
-			t.time(service("Lighting").ClockTime)
-		end
-		local orders = engine.require("src/server/Orders")
-		engine.overrides["src/server/Orders"] = function(...)
-			desk = orders(...)
-			return desk
-		end
-		engine.start(engine.require, "src/server")
-		check()
-		world = engine.require("src/client/world")
-		engine.start(engine.require, "src/client")
-		check()
-		-- Past the flight to the garden.
-		t.wait(4)
-	else
-		local held = new("Tool")
-		engine.overrides["src/server/Inventory"] = function()
-			return function() end, function()
-				return held
-			end, function() end
-		end
-		engine.start(function()
-			desk = engine.require("src/server/Orders")(player, state, function(_, place)
-				local spot = Wire.places[place]
-				character:PivotTo(
-					if spot
-						then roblox.CFrame.new(spot.x, 3, spot.z)
-						else roblox.CFrame.new(0, 3, 0)
-				)
-				return nil
-			end)
-			desk.garden = {
-				update = function() end,
-				pour = function() end,
-				within = function()
-					return { "Tomato" }
-				end,
-			}
-			storage
-				:FindFirstChild("Workshop").OnServerEvent
-				:Connect(function(_, action, key, cell, turn, from)
-					held:SetAttribute("ItemKey", if action == "Pour" then "Water" else key)
-					desk.order(action, key, cell, turn, from)
+	local Router: any = nil
+	if hasFarm then
+		if map then
+			if engine.exists("src/client/world/Day") then
+				t.time(service("Lighting").ClockTime)
+			end
+			local orders = engine.require("src/server/Orders")
+			engine.overrides["src/server/Orders"] = function(...)
+				desk = orders(...)
+				return desk
+			end
+			engine.start(engine.require, "src/server")
+			check()
+			world = engine.require("src/client/world")
+			engine.start(engine.require, "src/client")
+			check()
+			-- Past the flight to the garden.
+			t.wait(4)
+		else
+			local held = new("Tool")
+			engine.overrides["src/server/Inventory"] = function()
+				return function() end, function()
+					return held
+				end, function() end
+			end
+			engine.start(function()
+				desk = engine.require("src/server/Orders")(player, state, function(_, place)
+					local spot = Wire.places[place]
+					character:PivotTo(
+						if spot
+							then roblox.CFrame.new(spot.x, 3, spot.z)
+							else roblox.CFrame.new(0, 3, 0)
+					)
+					return nil
 				end)
-			player:SetAttribute("IsAdmin", true)
-			engine.require("src/client/ui").start(engine.require("src/client/ui/Store"), world)
-			desk.publish("Start")
-		end)
+				desk.garden = {
+					update = function() end,
+					pour = function() end,
+					within = function()
+						return { "Tomato" }
+					end,
+				}
+				storage
+					:FindFirstChild("Workshop").OnServerEvent
+					:Connect(function(_, action, key, cell, turn, from)
+						held:SetAttribute("ItemKey", if action == "Pour" then "Water" else key)
+						desk.order(action, key, cell, turn, from)
+					end)
+				player:SetAttribute("IsAdmin", true)
+				engine.require("src/client/ui").start(engine.require("src/client/ui/Store"), world)
+				desk.publish("Start")
+			end)
+			check()
+			t.wait(1)
+		end
+		Router = engine.require("src/client/ui/Router")
+	else
+		if engine.exists("src/server") then
+			engine.start(engine.require, "src/server")
+			check()
+			t.wait(0.2)
+		end
+		players.PlayerAdded:Fire(player)
+		player.CharacterAdded:Fire(character)
 		check()
-		t.wait(1)
+		if engine.exists("src/client") then
+			engine.start(engine.require, "src/client")
+			check()
+		end
+		t.wait(0.5)
 	end
-	local Router = engine.require("src/client/ui/Router")
 
 	local function visitLobbyTown()
 		for _, layer in gui:GetChildren() do
@@ -966,6 +1024,9 @@ function Client.open(
 
 	-- A farm that has seen a few harvests, with some of every seed.
 	function t.stock()
+		if not hasFarm then
+			return
+		end
 		state.coins, state.rerolls = 48250, 12
 		for _, line in Farm.lines do
 			for i, amount in { 5, 3, 1 } do
@@ -976,6 +1037,9 @@ function Client.open(
 	end
 	-- After changing t.farm by hand.
 	function t.sync()
+		if not hasFarm then
+			return
+		end
 		if desk.garden then
 			desk.garden.update("Sync", {})
 		end
@@ -984,6 +1048,9 @@ function Client.open(
 	end
 	-- Lets the farm run, in the two-second steps of the server.
 	function t.grow(seconds: number)
+		if not hasFarm then
+			return t.wait(seconds)
+		end
 		for _ = 1, math.ceil(seconds / Farm.irrigationSeconds) do
 			-- The real server counts by itself.
 			if not map then
@@ -998,11 +1065,16 @@ function Client.open(
 	end
 	-- Closes everything, back to the garden.
 	function t.home()
-		Router.goHome()
+		if Router then
+			Router.goHome()
+		end
 		t.wait()
 	end
 	-- A scene in the garden, such as the ending, starts or stops.
 	function t.scene(on: boolean)
+		if not hasFarm then
+			return t.wait(1)
+		end
 		if map then
 			world.busy(on)
 			return t.wait(1)
@@ -1078,7 +1150,7 @@ function Client.open(
 		if townPrompt then
 			return { townPrompt }
 		end
-		local origin = map and player.Character and player.Character.PrimaryPart
+		local origin = hasWorld and player.Character and player.Character.PrimaryPart
 		if not origin or service("ProximityPromptService").Enabled == false then
 			return {}
 		end
@@ -1215,8 +1287,10 @@ function Client.open(
 		if not found then
 			local names = {}
 			for _, place in { base.workspace, base.workspace:FindFirstChild("Orchard") } do
-				for _, item in place:GetChildren() do
-					table.insert(names, item.Name)
+				if place then
+					for _, item in place:GetChildren() do
+						table.insert(names, item.Name)
+					end
 				end
 			end
 			error(
@@ -1259,11 +1333,11 @@ function Client.open(
 	end
 	-- The player walks up to their tomato, away from it, or up to something in the world by name.
 	function t.visit(where: boolean | string)
-		if not map and where == "LobbyTown" then
+		if hasFarm and not map and where == "LobbyTown" then
 			return visitLobbyTown()
-		elseif not map and where == "TraitReroller" then
+		elseif hasFarm and not map and where == "TraitReroller" then
 			return visitReroller()
-		elseif not map and where == "TournamentStall" then
+		elseif hasFarm and not map and where == "TournamentStall" then
 			return visitTournament()
 		elseif type(where) == "string" then
 			needsWorld()
@@ -1365,7 +1439,7 @@ function Client.open(
 			screen = screen,
 			tree = tree,
 			buttons = named(buttons()),
-			world = map and Scene.describe(engine, describe, player, prompts(), view),
+			world = hasWorld and Scene.describe(engine, describe, player, prompts(), view),
 		})
 	end
 	function t.printed(): { string }
