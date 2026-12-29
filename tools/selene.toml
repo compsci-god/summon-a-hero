@@ -1,0 +1,7 @@
+# The lint for tests and tools. They run in Lune, where assert needs no message.
+std = "roblox"
+
+[rules]
+incorrect_standard_library_use = "allow"
+shadowing = "allow"
+empty_loop = "allow"

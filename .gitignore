@@ -1,0 +1,7 @@
+.cache/
+build.rbxl
+sourcemap.json
+*.rbxl.lock
+*.rbxl.autosave
+*.blend1
+*.blend2

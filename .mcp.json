@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "roblox-game": {
+      "command": "node",
+      "args": ["tools/render-mcp.mjs"]
+    },
+    "roblox-studio": {
+      "command": "cmd.exe",
+      "args": ["/c", "tools\\studio-mcp.cmd"]
+    },
+    "blender": {
+      "command": "uvx",
+      "args": ["mcp-for-blender"]
+    }
+  }
+}

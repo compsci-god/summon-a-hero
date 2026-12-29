@@ -1,0 +1,38 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "defaultThreadEnvMode": "worktree",
+  "scripts": [
+    {
+      "name": "Check setup",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\setup.ps1 -Inspect",
+      "icon": "configure",
+      "runOnWorktreeCreate": false
+    },
+    {
+      "name": "Preview local files",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\open-game.ps1 -Source local",
+      "icon": "play",
+      "runOnWorktreeCreate": false
+    },
+    {
+      "name": "Preview main",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\open-game.ps1 -Source main",
+      "icon": "play",
+      "runOnWorktreeCreate": false
+    },
+    {
+      "name": "Preview branch PR or HEAD",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\open-game.ps1",
+      "icon": "play",
+      "runOnWorktreeCreate": false
+    },
+    {
+      "name": "Start Rojo live sync",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\serve.ps1",
+      "icon": "debug",
+      "runOnWorktreeCreate": false,
+      "stopOnSettle": true,
+      "async": true
+    }
+  ]
+}
