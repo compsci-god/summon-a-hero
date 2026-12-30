@@ -6,7 +6,13 @@
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
       "$ignoreUnknownInstances": true,
-      "Shared": { "$path": "src/shared" }
+      "Shared": { "$path": "src/shared" },
+      "AdminRequest": { "$className": "RemoteEvent" },
+      "SummonRequest": { "$className": "RemoteEvent" },
+      "SummonResult": { "$className": "RemoteEvent" },
+      "HeroSync": { "$className": "RemoteEvent" },
+      "BattleRequest": { "$className": "RemoteEvent" },
+      "BattleEvent": { "$className": "RemoteEvent" }
     },
     "ServerScriptService": {
       "$className": "ServerScriptService",

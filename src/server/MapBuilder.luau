@@ -1,7 +1,9 @@
 --!strict
+local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Catalog = require(ReplicatedStorage.Shared.HeroCatalog)
 local Config = require(ReplicatedStorage.Shared.MapConfig)
 local Style = require(ReplicatedStorage.Shared.RetroStyle)
 
@@ -400,33 +402,58 @@ local function beveledSlab(
 	end
 end
 
+local padWidth, padDepth = Catalog.rowCapacity * 4, 16
+local rowPitch = padDepth / #Catalog.formationRows
+
 local function terrace(plot: Instance, deck: CFrame, color: Color3)
 	local paving = hex("9eafbf")
-	-- Plot centers are 48 studs apart, leaving 12 studs of grass between terraces.
-	beveledSlab(plot, deck * cf(0, 0.24, -4), size(36, 0.48, 52), 2.6, slate)
-	beveledSlab(plot, deck * cf(0, 0.74, -4), size(35.5, 0.52, 51.5), 2.48, stone)
-	-- Pave around the grid recess, keeping the original tile tops at Y = 1.2.
+	-- Extend both ends by three studs, preserving the 12-stud lawns between plots.
+	beveledSlab(plot, deck * cf(0, 0.24, -4), size(48, 0.48, 58), 2.6, slate)
+	beveledSlab(plot, deck * cf(0, 0.74, -4), size(47.5, 0.52, 57.5), 2.48, stone)
+	-- Pave around the formation recess, flush with the stone strips at Y = 1.2.
+	local gridZ = Config.gridCenterZ
+	local edge = padWidth / 2
 	for _, s in sides do
 		for i = 0, 7 do
-			local z = -24.125 + i * 5.75
+			local z = -30 + (i + 0.5) * 6.5
 			block(
 				plot,
 				"Flagstone",
-				deck * cf(12.65 * s, 1.1, z),
-				size(9.3, 0.2, 5.7),
+				deck * cf((edge + 23.3) / 2 * s, 1.1, z),
+				size(23.3 - edge, 0.2, 6.45),
 				if i % 3 == 1 then hex("91a2b4") else paving
 			)
 		end
-		for _, z in { -28.2, 20.2 } do
-			block(plot, "EndStone", deck * cf(11.5 * s, 1.1, z), size(7, 0.2, 2.4), paving)
+		for _, z in { -31.2, 23.2 } do
+			block(
+				plot,
+				"EndStone",
+				deck * cf((edge + 21) / 2 * s, 1.1, z),
+				size(21 - edge, 0.2, 2.4),
+				paving
+			)
 		end
-		block(plot, "Border", deck * cf(17.5 * s, 1.06, -4), size(0.4, 0.12, 45.8), color)
-		block(plot, "GridTrim", deck * cf(8.22 * s, 1.23, 2), size(0.43, 0.06, 24.9), slate)
-		block(plot, "GridTrim", deck * cf(0, 1.23, 2 + s * 12.23), size(16, 0.06, 0.46), slate)
+		block(plot, "Border", deck * cf(23.5 * s, 1.06, -4), size(0.4, 0.12, 51.8), color)
 	end
+	local rearEdge, frontEdge = -32.4, 24.4
+	local frontDepth = frontEdge - (gridZ + padDepth / 2)
+	local rearDepth = gridZ - padDepth / 2 - rearEdge
+	local width = padWidth / 3
 	for i = -1, 1 do
-		block(plot, "Threshold", deck * cf(i * 5.32, 1.1, 17.7), size(5.28, 0.2, 7.4), paving)
-		block(plot, "Flagstone", deck * cf(i * 5.32, 1.1, -19.7), size(5.28, 0.2, 19.4), paving)
+		block(
+			plot,
+			"Threshold",
+			deck * cf(i * width, 1.1, frontEdge - frontDepth / 2),
+			size(width - 0.04, 0.2, frontDepth),
+			paving
+		)
+		block(
+			plot,
+			"Flagstone",
+			deck * cf(i * width, 1.1, rearEdge + rearDepth / 2),
+			size(width - 0.04, 0.2, rearDepth),
+			paving
+		)
 	end
 end
 
@@ -455,7 +482,7 @@ end
 
 -- Narrow chords keep the studded stone visible between the two rings.
 local function runeRing(
-	circle: Instance,
+	parent: Instance,
 	at: CFrame,
 	name: string,
 	radius: number,
@@ -467,7 +494,7 @@ local function runeRing(
 	local length = (2 * radius + width) * math.tan(turn / 2)
 	for i = 0, segments - 1 do
 		block(
-			circle,
+			parent,
 			name,
 			at * yaw(i * turn) * cf(0, 0, radius),
 			size(length, 0.08, width),
@@ -477,18 +504,136 @@ local function runeRing(
 	end
 end
 
-local function summoningCircle(plot: Instance, base: CFrame, color: Color3)
-	local circle = folder(plot, "SummoningCircle")
+local function floatingRuneStone(shrine: Folder, at: CFrame, magic: Color3)
+	local runeStone = Instance.new("Model")
+	runeStone.Name = "FloatingRuneStone"
+	runeStone.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	local core = block(runeStone, "RuneCore", at, size(2.12, 3.08, 2.12), slate)
+	runeStone.PrimaryPart = core
+
+	-- Tilt four triangular faces in to a single point at each end.
+	local radius, height = 1.06, 1.26
+	local slope = math.atan2(radius, height)
+	local facet = size(2 * radius, math.sqrt(radius ^ 2 + height ^ 2), 0.12)
+	for _, side in sides do
+		local tip = at * roll(if side == 1 then 0 else math.pi)
+		block(runeStone, "Shoulder", tip * cf(0, 1.43, 0), size(2.48, 0.24, 2.48), ink)
+		block(runeStone, "GoldCollar", tip * cf(0, 1.58, 0), size(2.56, 0.19, 2.56), gold)
+		block(runeStone, "Crown", tip * cf(0, 1.74, 0), size(2.27, 0.14, 2.27), slate)
+		for i = 0, 3 do
+			local face = tip
+				* yaw(i * math.pi / 2)
+				* cf(0, 1.8 + height / 2, radius / 2)
+				* angle(-slope, 0, 0)
+			peak(runeStone, "Facet", face, facet, if i % 2 == 0 then slate else ink)
+			block(
+				runeStone,
+				"Inlay",
+				face * cf(0, -0.18, 0.08) * roll(math.pi / 4),
+				size(0.42, 0.42, 0.09),
+				gold
+			)
+		end
+	end
+
+	-- A luminous forked rune and a cut jewel on every side of the carved slate.
+	for i = 0, 3 do
+		local face = at * yaw(i * math.pi / 2) * cf(0, 0, 1.09)
+		block(
+			runeStone,
+			"Chamfer",
+			face * cf(1, 0, -0.09) * yaw(math.pi / 4),
+			size(0.34, 2.7, 0.34),
+			slate
+		)
+		block(runeStone, "Tablet", face, size(1.76, 2.65, 0.14), ink)
+		local rune = face * cf(0, 0, 0.1)
+		block(runeStone, "Rune", rune * cf(0, -0.69, 0), size(0.17, 1, 0.1), magic, "neon")
+		for _, s in sides do
+			block(
+				runeStone,
+				"Rune",
+				rune * cf(0.31 * s, -0.57, 0.01) * roll(-s * math.pi / 4),
+				size(0.16, 0.88, 0.1),
+				magic,
+				"neon"
+			)
+		end
+		local gem = rune * cf(0, 0.43, 0) * roll(math.pi / 4)
+		block(runeStone, "Rune", gem, size(1.04, 1.04, 0.12), magic, "neon")
+		block(runeStone, "Socket", gem * cf(0, 0, 0.06), size(0.68, 0.68, 0.09), ink, "smooth")
+		block(runeStone, "Jewel", gem * cf(0, 0, 0.13), size(0.35, 0.35, 0.1), ivory, "neon")
+	end
+
+	for i = 0, 2 do
+		local shard = at
+			* yaw(i * 2 * math.pi / 3 + 0.5)
+			* cf(2.32, (i - 1) * 0.52, 0)
+			* roll(-0.32)
+		for _, s in sides do
+			peak(
+				runeStone,
+				"Shard",
+				shard * cf(0, s * 0.29, 0) * roll(if s == 1 then 0 else math.pi),
+				size(0.55, 0.58, 0.35),
+				if s == 1 then magic:Lerp(ivory, 0.34) else magic,
+				"neon"
+			)
+		end
+		block(runeStone, "ShardBand", shard, size(0.59, 0.12, 0.4), gold)
+	end
+
+	for _, part in runeStone:GetChildren() do
+		if part:IsA("BasePart") then
+			part.CanCollide = false
+			part.CanTouch = false
+			part.CanQuery = part == core
+		end
+	end
+	runeStone.Parent = shrine
+	CollectionService:AddTag(runeStone, "FloatingRuneStone")
+end
+
+local function invisibleAnchor(parent: Folder, name: string, at: CFrame): Part
+	local anchor = Instance.new("Part")
+	anchor.Name = name
+	anchor.CFrame = at
+	anchor.Size = size(1, 1, 1)
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Parent = parent
+	return anchor
+end
+
+local function summonRuneStone(plot: Folder, base: CFrame, color: Color3)
+	local shrine = folder(plot, "SummonRuneStone")
+	local plinth = folder(shrine, "RunePlinth")
+	local magic = color:Lerp(Color3.new(1, 1, 1), 0.19)
+	beveledSlab(plinth, base * cf(0, 0.2, 0), size(4.6, 0.4, 4.6), 1.35, slate)
+	beveledSlab(plinth, base * cf(0, 0.47, 0), size(4.24, 0.14, 4.24), 1.24, gold)
+	beveledSlab(plinth, base * cf(0, 0.74, 0), size(3.9, 0.4, 3.9), 1.14, ink)
+	runeRing(plinth, base * cf(0, 0.98, 0), "RuneInlay", 1.62, 0.18, magic)
+	-- Leave room for the lower tip even at the bottom of its 0.45-stud bob.
+	local rest = base * cf(0, 4.6, 0)
+	invisibleAnchor(shrine, "PromptAnchor", rest)
+	floatingRuneStone(shrine, rest * yaw(-math.pi / 3), magic)
+end
+
+local function summoningCircle(plot: Instance, base: CFrame, color: Color3, name: string?)
+	local circle = folder(plot, name or "SummoningCircle")
 	local magic = color:Lerp(Color3.new(1, 1, 1), 0.19)
 	local light = hex("ffdc67")
-	beveledSlab(circle, base * cf(0, 0.19, 0), size(15.4, 0.38, 15.4), 4.5, ink)
-	beveledSlab(circle, base * cf(0, 0.46, 0), size(14.7, 0.16, 14.7), 4.3, gold)
-	beveledSlab(circle, base * cf(0, 0.7, 0), size(14, 0.32, 14), 4, slate)
-	runeRing(circle, base * cf(0, 0.9, 0), "OuterRing", 6.6, 0.32, magic)
-	runeRing(circle, base * cf(0, 0.9, 0), "InnerRing", 5.09, 0.18, light)
+	beveledSlab(circle, base * cf(0, 0.19, 0), size(14, 0.38, 14), 4.1, ink)
+	beveledSlab(circle, base * cf(0, 0.46, 0), size(13.4, 0.16, 13.4), 3.92, gold)
+	beveledSlab(circle, base * cf(0, 0.7, 0), size(12.8, 0.32, 12.8), 3.75, slate)
+	runeRing(circle, base * cf(0, 0.9, 0), "OuterRing", 6.04, 0.32, magic)
+	runeRing(circle, base * cf(0, 0.9, 0), "InnerRing", 4.64, 0.18, light)
 	for i = 0, 7 do
 		local ray = base * yaw(i * math.pi / 4)
-		local length = if i % 2 == 0 then 3.24 else 2.24
+		local length = if i % 2 == 0 then 2.8 else 1.9
 		local tint = if i % 2 == 0 then magic else light
 		peak(
 			circle,
@@ -501,7 +646,7 @@ local function summoningCircle(plot: Instance, base: CFrame, color: Color3)
 		block(
 			circle,
 			"Glyph",
-			ray * cf(0, 0.93, 5.79) * yaw(math.pi / 4),
+			ray * cf(0, 0.93, 5.3) * yaw(math.pi / 4),
 			size(0.71, 0.14, 0.71),
 			light,
 			"neon"
@@ -509,7 +654,7 @@ local function summoningCircle(plot: Instance, base: CFrame, color: Color3)
 		block(
 			circle,
 			"Tick",
-			ray * yaw(math.pi / 8) * cf(0, 0.93, 5.79),
+			ray * yaw(math.pi / 8) * cf(0, 0.93, 5.3),
 			size(0.26, 0.14, 0.68),
 			magic,
 			"neon"
@@ -521,66 +666,203 @@ local function summoningCircle(plot: Instance, base: CFrame, color: Color3)
 	block(circle, "Spark", center * cf(0, 1.24, 0), size(1.55, 0.08, 1.55), light, "neon")
 	for _, s in sides do
 		runePillar(circle, base * cf(s * 4.7, 0, -7.9) * yaw(-s * 0.52), magic)
-		Style.makeBrazier(circle, base * cf(s * 9.6, 0, -1.8), slate, flame, 0.54)
+		Style.makeBrazier(circle, base * cf(s * 6.1, 0, 6), slate, flame, 0.54)
+	end
+end
+
+local function plotDeck(x: number, z: number): CFrame
+	return cf(x, 0, z) * yaw(-math.sign(x) * math.pi / 2)
+end
+
+local function fillCircles(circles: Folder, deck: CFrame, color: Color3, count: number)
+	local floor = deck * cf(0, 1.2, 0)
+	for slot, offset in Config.getSummonOffsets(count) do
+		summoningCircle(circles, floor * cf(offset), color, "SummoningCircle" .. slot)
+	end
+end
+
+function MapBuilder.setPlotSummonCircles(world: Folder, plotIndex: number, count: number): Folder?
+	local config = Config.plots[plotIndex]
+	if not config or not Config.summonLayouts[count] then
+		return nil
+	end
+	local plots = world:FindFirstChild("Plots")
+	local plot = plots and plots:FindFirstChild("Plot" .. plotIndex)
+	local circles = plot and plot:FindFirstChild("SummoningCircles")
+	if not circles or not circles:IsA("Folder") then
+		return nil
+	end
+	circles:ClearAllChildren()
+	fillCircles(circles, plotDeck(config.x, config.z), config.color, count)
+	return circles
+end
+
+local function updateBaseLabel(label: TextLabel, username: string?)
+	if username and username ~= "" then
+		label.Text = username .. "'s Base"
+		label.TextColor3 = Color3.new(1, 1, 1)
+		label.TextTransparency = 0
+	else
+		label.Text = "Open Base"
+		label.TextColor3 = snow
+		label.TextTransparency = 0.35
+	end
+end
+
+local function baseLabel(plot: Folder, at: CFrame)
+	local anchor = invisibleAnchor(plot, "BaseLabelAnchor", at)
+
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "BaseLabel"
+	gui.Size = UDim2.fromOffset(260, 48)
+	gui.AlwaysOnTop = false
+	gui.LightInfluence = 0
+	gui.MaxDistance = 140
+	gui.StudsOffsetWorldSpace = Vector3.zero
+	gui.StudsOffset = Vector3.zero
+	gui.SizeOffset = Vector2.zero
+	gui.ExtentsOffset = Vector3.zero
+	gui.ExtentsOffsetWorldSpace = Vector3.zero
+	gui.Parent = anchor
+
+	local label = Instance.new("TextLabel")
+	label.Name = "Label"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.FredokaOne
+	label.TextScaled = true
+	updateBaseLabel(label, nil)
+	label.Parent = gui
+
+	local outline = Instance.new("UIStroke")
+	outline.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	outline.Thickness = 3
+	outline.Color = Color3.fromRGB(20, 20, 30)
+	outline.Parent = label
+end
+
+function MapBuilder.setPlotOwner(world: Folder, plotIndex: number, username: string?)
+	local plots = world:FindFirstChild("Plots")
+	local plot = plots and plots:FindFirstChild("Plot" .. plotIndex)
+	local anchor = plot and plot:FindFirstChild("BaseLabelAnchor")
+	local gui = anchor and anchor:FindFirstChild("BaseLabel")
+	local label = gui and gui:FindFirstChild("Label")
+	if label and label:IsA("TextLabel") then
+		updateBaseLabel(label, username)
+	end
+end
+
+local function heroGrid(plot: Folder, floor: CFrame)
+	local grid = folder(plot, "HeroGrid")
+	-- The stone bed only shows through the narrow seams between ranks.
+	block(
+		plot,
+		"GridBed",
+		floor * cf(0, -0.15, Config.gridCenterZ),
+		size(padWidth, 0.1, padDepth),
+		hex("343e57"),
+		"smooth"
+	)
+	local depth = rowPitch - 0.36
+	for rank, row in Catalog.formationRows do
+		local z = Config.gridCenterZ + ((#Catalog.formationRows + 1) / 2 - rank) * rowPitch
+		local top = floor * cf(0, 0, z)
+		local strip =
+			block(grid, row, top * cf(0, -0.1, 0), size(padWidth, 0.2, depth), hex("75889e"))
+		for _, side in sides do
+			local edge = top * cf(0, -0.05, side * (depth + 0.12) / 2)
+			wedge(
+				strip,
+				"Bevel",
+				edge * yaw(if side == 1 then math.pi else 0),
+				size(padWidth, 0.1, 0.12),
+				stone,
+				"smooth"
+			)
+		end
 	end
 end
 
 local function buildPlot(parent: Instance, index: number, x: number, z: number, color: Color3)
 	local plot = folder(parent, "Plot" .. index)
 	local side = math.sign(x)
-	local base = cf(x, 0, z)
-	-- Keep the original world-space tile order even for the mirrored plots.
-	local deck = base * yaw(-side * math.pi / 2)
+	local deck = plotDeck(x, z)
 	terrace(plot, deck, color)
+
+	-- The server positions the owner here. Keep this marker out of random spawn selection.
+	local plotSpawn = Instance.new("SpawnLocation")
+	plotSpawn.Name = "PlotSpawn"
+	plotSpawn.CFrame = deck * cf(0, 1.25, 21.5)
+	plotSpawn.Size = size(4, 0.1, 4)
+	plotSpawn.Anchored = true
+	plotSpawn.CanCollide = false
+	plotSpawn.CanQuery = false
+	plotSpawn.CanTouch = false
+	plotSpawn.Transparency = 1
+	plotSpawn.Enabled = false
+	plotSpawn.Neutral = false
+	plotSpawn.AllowTeamChangeOnTouch = false
+	plotSpawn.Duration = 0
+	local decal = plotSpawn:FindFirstChildOfClass("Decal")
+	if decal then
+		decal:Destroy()
+	end
+	plotSpawn.Parent = plot
+
 	local floor = deck * cf(0, 1.2, 0)
-	local entry = deck * cf(0, 0, 22)
+	local entry = deck * cf(0, 0, 25)
 	local pathWidth = 12
+	local pathLength = 31.5
 	for _, edge in sides do
-		local post = floor * cf(12 * edge, 0, 19)
+		local post = floor * cf(12 * edge, 0, 22)
 		block(plot, "Pier", post * cf(0, 1.15, 0), size(2.8, 2.3, 2.8), slate)
 		block(plot, "Plinth", post * cf(0, 2.34, 0), size(3, 0.46, 3), pale)
 		block(plot, "BannerPost", post * cf(0, 5.48, 0), size(1.55, 6, 1.55), wood)
 		block(plot, "Capital", post * cf(0, 8.46, 0), size(2.25, 0.5, 2.25), gold)
-		if edge == -1 then
-			Style.makeSign(plot, post * cf(0, 6.6, 1.23), 8.8, 3.12, "PLOT " .. index, color)
-			Style.makeCrest(plot, post * cf(0, 9.05, 1.21), color, 0.28)
-		else
-			Style.banner(plot, post * cf(0, 8.25, 1.06), 4.35, 4.39, color, ivory)
-			Style.ball(plot, "Finial", post * cf(0, 9.23, 0), 1.4, gold)
-		end
-		block(
-			plot,
-			"PathBorder",
-			entry * cf((pathWidth / 2 + 0.32) * edge, 0.14, 21.25),
-			size(0.58, 0.28, 34.5),
-			stone
-		)
-	end
-	local grid = folder(plot, "HeroGrid")
-	for column = 1, 6 do
-		for row = 1, 4 do
-			local tile = if (column + row) % 2 == 0 then hex("b6c0c9") else hex("707e97")
+		Style.banner(plot, post * cf(0, 8.25, 1.06), 4.35, 4.39, color, ivory)
+		Style.ball(plot, "Finial", post * cf(0, 9.23, 0), 1.4, gold)
+		if z <= Config.spawn.Z then
 			block(
-				grid,
-				string.format("Tile%d_%d", column, row),
-				base * cf(column * 4 - 14 - side * 2, 1.1, row * 4 - 10),
-				size(4, 0.2, 4),
-				tile
+				plot,
+				"PathBorder",
+				entry * cf((pathWidth / 2 + 0.32) * edge, 0.14, 4 + pathLength / 2),
+				size(0.58, 0.28, pathLength),
+				stone
 			)
 		end
 	end
+	baseLabel(plot, floor * cf(0, 9.5, 22.5))
+	heroGrid(plot, floor)
 
-	summoningCircle(plot, floor * cf(0, 0, -20), color)
-	guildStall(plot, floor * cf(14.25, 0, 1) * yaw(-math.pi / 2), color)
-	supplies(plot, floor, color)
+	fillCircles(folder(plot, "SummoningCircles"), deck, color, 1)
+	-- Tuck the plinth between the grid's rear corner and the stall, clear of all three rims.
+	summonRuneStone(plot, floor * cf(12, 0, -9.5), color)
+	guildStall(plot, floor * cf(18.5, 0, 1) * yaw(-math.pi / 2), color)
+	supplies(plot, floor * cf(-4.5, 0, 0), color)
 	block(plot, "UpperStep", entry * cf(0, 0.45, 0.72), size(18, 0.9, 2.56), stone)
 	block(plot, "LowerStep", entry * cf(0, 0.25, 3), size(20, 0.5, 2), pale)
+	if z > Config.spawn.Z then
+		-- Behind the compass, curve stepping stones through the lawn to its rim.
+		for step = 1, 7 do
+			local t = (step - 0.5) / 7
+			local path = entry * cf(-side * 21 * t ^ 2, 0.1, 4 + t * (41 - 7 * t))
+			local turn = -side * math.atan2(42 * t, 41 - 14 * t)
+			block(
+				plot,
+				"SteppingStone",
+				path * yaw(turn),
+				size(10 - 4 * t, 0.2, 4.7),
+				if step % 2 == 0 then pale else hex("a2b2be")
+			)
+		end
+		return
+	end
 	for step = 1, 6 do
 		block(
 			plot,
 			"Walkway",
-			entry * cf(0, 0.1, 4 + (step - 0.5) * 5.75),
-			size(pathWidth, 0.2, 5.68),
+			entry * cf(0, 0.1, 4 + (step - 0.5) * pathLength / 6),
+			size(pathWidth, 0.2, pathLength / 6 - 0.07),
 			if step % 2 == 0 then pale else hex("a2b2be")
 		)
 	end
@@ -628,37 +910,6 @@ local function compass(hub: Instance)
 		azure,
 		"neon"
 	)
-end
-
-local function monument(hub: Instance, z: number)
-	local shrine = folder(hub, "SummonMonument")
-	local at = cf(0, 0, z) * yaw(math.pi)
-	for i = 0, 3 do
-		block(
-			shrine,
-			"Dais",
-			at * cf(0, 0.27 + i * 0.54, 2.35 - i * 0.47),
-			size(27 - i * 2.9, 0.54, 4.84 - i * 0.92),
-			if i % 2 == 0 then stone else pale
-		)
-	end
-	block(shrine, "Sanctum", at * cf(0, 10, 0), size(40, 20, 4), slate)
-	block(shrine, "Tapestry", at * cf(0, 11, 2.25), size(21, 18, 0.53), blue)
-	Style.roof(shrine, at * cf(0, 20.33, 0), 39.6, 10, 7, blue, gold)
-	for _, s in sides do
-		local wing = at * cf(s * 20, 0, 0) * yaw(-s * 0.19)
-		block(shrine, "Spire", wing * cf(0, 12, 0), size(7, 24, 7), stone)
-		wedge(shrine, "Buttress", wing * cf(0, 8, 3.36) * yaw(math.pi), size(5.5, 16, 1.81), pale)
-		Style.roof(shrine, wing * cf(0, 24, 0), 9, 6.8, 9, slate, gold)
-		Style.banner(shrine, at * cf(s * 13.8, 18.85, 2.7), 5.45, 10.5, hex("c12237"), azure)
-		Style.makeBrazier(shrine, at * cf(s * 14.2, 0, 2.9), slate, azure)
-		sword(shrine, at * cf(-s * 5.92, 3.4, 3.23 + s * 0.39) * roll(-s * 0.72), 2.38)
-	end
-	Style.makeCrest(shrine, at * cf(0, 10.23, 4.1), azure, 0.82)
-	Style.makeSign(shrine, at * cf(0, 20, 4.24), 31, 4.58, "SUMMON A HERO", gold)
-	Style.makeCrest(shrine, at * cf(0, 26, 3.98), azure, 0.76)
-	Style.makeSign(shrine, cf(0, 13, z + 2.5), 32, 6, "SUMMON A HERO", gold)
-	Style.makeCrest(shrine, cf(0, 21, z + 4), azure, 1)
 end
 
 local function canopy(parent: Instance, at: CFrame, color: Color3)
@@ -776,7 +1027,7 @@ local function grove(hub: Instance, side: number, extent: number)
 			)
 		end
 	end
-	for i = -4, 4 do
+	for i = -5, 5 do
 		local h = 6 + 3 * math.sin(i * 2.4 + side)
 		-- The innermost rocks and flowers sit up to 12 studs in front of the berm.
 		local hill = cf(117 * side, 0, i * 16.45) * yaw(side * math.pi / 2 + 0.18 * math.sin(i))
@@ -786,7 +1037,7 @@ local function grove(hub: Instance, side: number, extent: number)
 		flowers(woods, hill * cf(3.33, 0.1, -9.27) * yaw(i * 2.14))
 	end
 	for _, edge in sides do
-		for i = 0, 4 do
+		for i = if edge == 1 then -2 else 0, 4 do
 			local root = cf((37 + i * 14.7) * side, 0, edge * extent)
 				* yaw(math.sin(i * 3.76) * 0.21)
 			local height = 4.7 + 2.5 * math.cos(i + side)
@@ -814,14 +1065,22 @@ local function grove(hub: Instance, side: number, extent: number)
 			end
 		end
 	end
+	-- Stagger the treeline below the rear ridge, leaving a clearing by the compass.
+	local glade = cf(side * 19, 0, extent - 15 + side * 3)
+	Style.makeTree(woods, glade * yaw(1.7 * side), false, 9.4 + side)
+	Style.makeTree(woods, glade * cf(12 * side, 0, 2 - side * 5) * yaw(-side), false, 7.2)
+	Style.makeTree(woods, glade * cf(-12 * side, 0, 3 - side * 6) * yaw(side), false, 7.8 - side)
+	rocks(woods, glade * cf(4 * side, 0, -3), 2.7, stone)
+	rocks(woods, glade * cf(-9 * side, 0, 1 - side * 6), 1.85, stone)
+	flowers(woods, glade * cf(-1, 0, -5) * yaw(side))
+	flowers(woods, cf(14 * side, 0, 55 + side) * yaw(side * 1.7))
 end
 
 local function buildHub(world: Folder): SpawnLocation
 	local hub = folder(world, "Hub")
 	local extent = -Config.entranceZ
-	local shrineZ = extent - 16
-	local length = shrineZ - Config.entranceZ
-	local centerZ = (shrineZ + Config.entranceZ) / 2
+	local length = Config.spawn.Z - Config.entranceZ
+	local centerZ = (Config.spawn.Z + Config.entranceZ) / 2
 	local rows = math.round(length / 5)
 	local stride = length / rows
 	block(hub, "Courtyard", cf(0, -2, 0), size(224, 4, 2 * extent), biomes[1].ground)
@@ -831,7 +1090,7 @@ local function buildHub(world: Folder): SpawnLocation
 			block(
 				hub,
 				"Paver",
-				cf(j * 7.23, 0.109, shrineZ - (i + 0.5) * stride),
+				cf(j * 7.23, 0.109, Config.spawn.Z - (i + 0.5) * stride),
 				size(7.16, 0.148, stride - 0.09),
 				if (i + j) % 3 == 0 then pale else hex("899ba7")
 			)
@@ -839,19 +1098,19 @@ local function buildHub(world: Folder): SpawnLocation
 	end
 	for _, s in sides do
 		block(hub, "PathEdge", cf(11.16 * s, 0.12, centerZ), size(0.63, 0.24, length), pale)
-		for _, z in { -23, 23 } do
-			garden(hub, cf(20 * s, 0, z) * yaw(s * z * 0.029))
+		for _, z in { -30, 30 } do
+			garden(hub, cf(23.5 * s, 0, z) * yaw(s * z * 0.022))
 			Style.lampPost(
 				hub,
-				cf(15.3 * s, 0, z - 7) * yaw(if s == 1 then math.pi - 0.22 else 0.22),
+				cf(17 * s, 0, z - 8) * yaw(if s == 1 then math.pi - 0.22 else 0.22),
 				slate,
 				lamp
 			)
 		end
-		market(hub, cf(36 * s, 0, 24 * s) * yaw(-s * math.pi / 2 - 0.24), s == -1)
-		Style.makeTree(hub, cf(40 * s, 0, -24 * s) * yaw(s), false, 5.83)
-		flowers(hub, cf(33 * s, 0, -18 * s) * yaw(s))
-		rocks(hub, cf(40 * s, 0, -27 * s), 2.17, stone)
+		market(hub, cf(42 * s, 0, 30 * s) * yaw(-s * math.pi / 2 - 0.24), s == -1)
+		Style.makeTree(hub, cf(40 * s, 0, -30 * s) * yaw(s), false, 5.83)
+		flowers(hub, cf(33 * s, 0, -24 * s) * yaw(s))
+		rocks(hub, cf(40 * s, 0, -33 * s), 2.17, stone)
 		Style.makeTree(hub, cf(35.5 * s, 0, Config.entranceZ + 12) * yaw(s * 1.56), false, 6.37)
 		rocks(hub, cf(19 * s, 0, Config.entranceZ + 14), 2.08, stone)
 		grove(hub, s, extent)
@@ -867,7 +1126,6 @@ local function buildHub(world: Folder): SpawnLocation
 	spawnPad.Transparency = 1
 	spawnPad.CanCollide = false
 	spawnPad.Parent = hub
-	monument(hub, shrineZ)
 	local plots = folder(world, "Plots")
 	for index, plot in Config.plots do
 		buildPlot(plots, index, plot.x, plot.z, plot.color)
@@ -963,11 +1221,12 @@ local function avenue(parent: Instance, z: number, index: number, theme: Biome)
 		road,
 		"Mortar",
 		cf(0, 0.04, z - length / 2),
-		size(18.8, 0.08, length),
+		size(22.4, 0.08, length),
 		theme.road:Lerp(theme.stone, 0.59)
 	)
-	local rowLength = length / 20
-	for row = 0, 19 do
+	local rows = math.round(length / 6)
+	local rowLength = length / rows
+	for row = 0, rows - 1 do
 		local phase = row * 3.49 + index
 		local depth = z - rowLength * (row + 0.5)
 		local x = -9.38
@@ -982,7 +1241,7 @@ local function avenue(parent: Instance, z: number, index: number, theme: Biome)
 				block(
 					road,
 					"Crack",
-					at * cf(0, 0.211, -1.35) * yaw(twist * 10),
+					at * cf(0, 0.09, -1.35) * yaw(twist * 10),
 					size(0.17, 0.04, 3.14),
 					coal
 				)
@@ -1064,7 +1323,7 @@ local function cliffs(stage: Instance, side: number, z: number, index: number, t
 	-- An unbroken rear wall behind three staggered, independently turned strata.
 	local facing = yaw(-side * math.pi / 2)
 	local length = Config.stageLength
-	local segments = 8
+	local segments = math.round(length / 15)
 	local step = length / segments
 	local startPhase = side * 3.64 + index
 	block(wall, "Bedrock", cf(58 * side, 8, z - length / 2), size(12, 17, length), theme.cliff)
@@ -1130,7 +1389,7 @@ local function cliffs(stage: Instance, side: number, z: number, index: number, t
 			)
 			rocks(
 				wall,
-				bank * cf(3.5, h * 0.21, 4.88) * yaw(phase),
+				bank * cf(3.5, h * 0.09, 4.88) * yaw(phase),
 				1.8 + math.cos(phase) * 0.69,
 				if index == 1 then stone else rock
 			)
@@ -1254,26 +1513,27 @@ local function cascade(parent: Instance, at: CFrame, lava: boolean)
 	end
 end
 
-local function fence(parent: Instance, at: CFrame)
-	for i = -1, 1 do
-		block(parent, "Post", at * cf(7 * i, 2, 0) * roll(0.055 * i), size(0.83, 4.42, 0.94), wood)
-		block(
-			parent,
-			"Cap",
-			at * cf(6.89 * i, 4.15, 0) * roll(0.055 * i),
-			size(1.13, 0.42, 1.18),
-			oak
-		)
-	end
+local function fence(parent: Instance, at: CFrame, length: number)
+	local bays = math.round(length / 7)
+	local spacing = length / bays
 	for _, s in sides do
-		block(parent, "Rail", at * cf(0, 2 + s, 0), size(14.52, 0.62, 0.55), oak)
-		block(
-			parent,
-			"Brace",
-			at * cf(s * 3.5, 2, 0.31) * roll(s * 0.33),
-			size(7.34, 0.55, 0.39),
-			wood
-		)
+		block(parent, "Rail", at * cf(0, 2 + s, 0), size(length, 0.62, 0.55), oak)
+	end
+	for i = 0, bays do
+		local x = i * spacing - length / 2
+		local post = at * cf(x, 2, 0) * roll(0.055 * math.sin(i))
+		block(parent, "Post", post, size(0.83, 4.42, 0.94), wood)
+		block(parent, "Cap", post * cf(0, 2.15, 0), size(1.13, 0.42, 1.18), oak)
+		if i < bays then
+			local tilt = math.atan2(2, spacing) * (if i % 2 == 0 then 1 else -1)
+			block(
+				parent,
+				"Brace",
+				at * cf(x + spacing / 2, 2, 0.31) * roll(tilt),
+				size(spacing / math.cos(tilt), 0.55, 0.39),
+				wood
+			)
+		end
 	end
 end
 
@@ -1304,20 +1564,29 @@ end
 
 local function meadow(stage: Instance, z: number)
 	local field = folder(stage, "Meadow")
-	local stream = verge(-1, z - 55, 32)
-	pool(field, stream * cf(0, 0, 7.16) * yaw(0.04), 26, 8.48, hex("2dbbfc"), 1)
-	cascade(field, stream, false)
-	hayCart(field, verge(1, z - 71, 24.25) * yaw(0.17))
+	local length = Config.stageLength
 	for _, s in sides do
-		for i = 1, 4 do
-			local at = verge(s, z - 21 * i - 4, 24.85)
-			local bed = at * cf(5, 0, 1) * yaw(2.78 * i)
-			flowers(field, bed)
-			if (s == 1 and i ~= 3) or (s == -1 and i ~= 2) then
-				fence(field, at * yaw(s * 0.16 * math.sin(i)))
+		-- Break each fence only at the water's edge and the cart pullout.
+		local first = length * (0.28 + 0.065 * s)
+		local second = length * (0.72 - 0.075 * s)
+		local stream = verge(s, z - (if s < 0 then first else second), 33)
+		pool(field, stream * cf(0, 0, 7.16) * yaw(0.04), 26, 8.48, hex("2dbbfc"), 1)
+		cascade(field, stream, false)
+		hayCart(field, verge(s, z - (if s < 0 then second else first), 25) * yaw(0.17 * s))
+		for _, run in
+			{ { 1, first - 14 }, { first + 14, second - 14 }, { second + 14, length - 1 } }
+		do
+			fence(field, verge(s, z - (run[1] + run[2]) / 2, 26), run[2] - run[1])
+		end
+		for i = 1, 12 do
+			local depth = (i - 0.5) * length / 12 + 2.5 * math.sin(i * s)
+			if math.min(math.abs(depth - first), math.abs(depth - second)) < 14 then
+				continue
 			end
+			local bed = verge(s, z - depth, 23.4) * yaw(0.31 * math.sin(i))
+			flowers(field, bed)
 			for j = 0, 1 do
-				local mushroom = bed * cf(-3 + j * 1.85, 0, 2.34) * roll(0.16 - j * 0.37)
+				local mushroom = bed * cf(-5 + j * 1.85, 0, -0.26) * roll(0.16 - j * 0.37)
 				local h = 1.38 + j * 0.51
 				cylinder(field, "Stalk", mushroom * cf(0, h / 2, 0), h, h * 0.53, ivory)
 				block(
@@ -1336,7 +1605,7 @@ local function meadow(stage: Instance, z: number)
 				)
 			end
 		end
-		for _, d in { 17, 89 } do
+		for _, d in { 17, 105, length - 110, length - 18 } do
 			Style.makeTree(
 				field,
 				verge(s, z - d + s * 3.6, 32.74) * yaw(d * s),
@@ -1344,7 +1613,7 @@ local function meadow(stage: Instance, z: number)
 				8.86 + math.cos(d) * 2
 			)
 		end
-		local marker = verge(s, z - 54 - 32 * s, 22.92) * roll(0.13 * s)
+		local marker = verge(s, z - length * (0.5 + 0.4 * s), 22.92) * roll(0.13 * s)
 		block(field, "Milestone", marker * cf(0, 2.75, 0), size(2.9, 5.86, 2.84), stone)
 		peak(field, "Cap", marker * cf(0, 6.36, 0), size(3.34, 1.56, 3.44), pale)
 		block(
@@ -1471,46 +1740,75 @@ end
 local function dunes(stage: Instance, z: number)
 	local desert = folder(stage, "Oasis")
 	local theme = biomes[2]
-	bridge(desert, cf(0, 0, z - 60) * yaw(0.12), false)
-	for _, s in sides do
-		local lake = verge(s, z - 59 - 25 * s, 24.51)
-		pool(desert, lake * yaw(0.12), 25, 9.57, hex("18cbd1"), 2)
-		palm(desert, lake * cf(-7.45, 0, -4.21) * yaw(0.61), 15)
-		palm(desert, lake * cf(6.67, 0, -3.82) * yaw(2.74), 12)
-		rocks(desert, lake * cf(2, 0, -3.81), 1.68, theme.cliff)
-		local camp = verge(s, z - 60 + 27 * s, 26.78) * yaw(-0.14 * s)
-		canopy(desert, camp, if s == 1 then theme.flag else hex("c54125"))
-		jar(desert, camp * cf(-3.85, 0, 3.42))
-		jar(desert, camp * cf(-0.86, 0, 4.66) * roll(0.22))
-		crate(desert, camp * cf(3.62, 0, 3.14) * yaw(0.43))
-		local ruin = verge(s, z - 60 - 41 * s, 24)
-		column(desert, ruin * cf(-1, -1.3, 0) * angle(-0.14, 0.21, 0.45), 12.25, theme)
-		block(
-			desert,
-			"FallenLintel",
-			ruin * cf(5, 0.53, 0) * angle(0.14, 0.21, 0.28),
-			size(10.53, 3.85, 4.26),
-			theme.stone
-		)
-		for i = -1, 1 do
+	-- Twelve clearings. Stagger the markets and palms across the road, leaving
+	-- both shoulders of clearings four and nine to support the stone spans.
+	local function depth(slot: number): number
+		return z - (slot - 0.5) * Config.stageLength / 12
+	end
+	bridge(desert, cf(0, 0, depth(4)) * yaw(0.12), false)
+	bridge(desert, cf(0, 0, depth(9)) * yaw(-0.19), false)
+	local layout = {
+		{
+			side = -1,
+			lakes = { 2, 8 },
+			camps = { 5, 11 },
+			ruins = { 1, 7 },
+			dunes = { 3, 6, 10, 12 },
+		},
+		{
+			side = 1,
+			lakes = { 6, 11 },
+			camps = { 2, 8 },
+			ruins = { 3, 10 },
+			dunes = { 1, 5, 7, 12 },
+		},
+	}
+	for _, bank in layout do
+		local s = bank.side
+		for _, slot in bank.lakes do
+			local lake = verge(s, depth(slot), 27)
+			pool(desert, lake * yaw(0.12), 25, 9.57, hex("18cbd1"), 2)
+			palm(desert, lake * cf(-7.45, 0, -4.21) * yaw(0.61), 14 + math.sin(slot))
+			palm(desert, lake * cf(6.67, 0, -3.82) * yaw(2.74), 12 + math.cos(slot))
+			rocks(desert, lake * cf(2, 0, -3.81), 1.68, theme.cliff)
+		end
+		for _, slot in bank.camps do
+			local camp = verge(s, depth(slot), 28) * yaw(-0.14 * s)
+			canopy(desert, camp, if slot == 2 or slot == 11 then theme.flag else hex("c54125"))
+			jar(desert, camp * cf(-3.85, 0, 3.42))
+			jar(desert, camp * cf(-0.86, 0, 4.66) * roll(0.22))
+			crate(desert, camp * cf(3.62, 0, 3.14) * yaw(0.43))
+		end
+		for _, slot in bank.ruins do
+			local ruin = verge(s, depth(slot), 26)
+			column(desert, ruin * cf(-1, -1.3, 0) * angle(-0.14, 0.21, 0.45), 12.25, theme)
 			block(
 				desert,
-				"Carving",
-				ruin
-					* cf(5, 0.53, 0)
-					* angle(0.14, 0.21, 0.28)
-					* cf(3.21 * i, 0, 2.18)
-					* roll(math.pi / 4),
-				size(1.84, 1.84, 0.22),
-				gold
+				"FallenLintel",
+				ruin * cf(5, 0.53, 0) * angle(0.14, 0.21, 0.28),
+				size(10.53, 3.85, 4.26),
+				theme.stone
 			)
+			for i = -1, 1 do
+				block(
+					desert,
+					"Carving",
+					ruin
+						* cf(5, 0.53, 0)
+						* angle(0.14, 0.21, 0.28)
+						* cf(3.21 * i, 0, 2.18)
+						* roll(math.pi / 4),
+					size(1.84, 1.84, 0.22),
+					gold
+				)
+			end
 		end
-		for i = 0, 2 do
-			local at = verge(s, z - 16 - 40 * i + s * 2, 26.38)
+		for _, i in bank.dunes do
+			local at = verge(s, depth(i) + s * 2, 27.25)
 			drift(desert, at * yaw(0.23 * s), 3.79, theme.ground)
 			Style.makeCactus(
 				desert,
-				at * cf(-3.36, 1.07, 1.14) * yaw(i * 2 + s),
+				at * cf(-3.36, 0, 1.14) * yaw(i * 2 + s),
 				8.72 + 1.54 * math.sin(i + s)
 			)
 		end
@@ -1519,19 +1817,30 @@ end
 
 local function frost(stage: Instance, z: number)
 	local pass = folder(stage, "Glacier")
-	bridge(pass, cf(0, 0, z - 61) * yaw(-0.17), true)
+	local step = Config.stageLength / 12
+	bridge(pass, cf(0, 0, z - 6 * step) * yaw(-0.17), true)
 	for _, s in sides do
-		for i = 1, 5 do
-			local at = verge(s, z - 20 * i + 3.32 * s, 26.52)
+		for i = 1, 11 do
+			local at = verge(s, z - step * i + 3.32 * s, 27)
 			drift(pass, at * yaw(0.25 * math.cos(i)), 3.74 + math.sin(i), snow)
-			if i % 2 == 1 and i ~= 3 then
+			if i == 6 then
+				continue
+			elseif i == 6 + 3 * s then
+				local glacier = at * cf(0, 0, -3)
+				pool(pass, at, 23, 10, ice, 3)
+				for j = -1, 1 do
+					local tooth = glacier * cf(j * 4.3, 0, 0) * roll(-j * 0.38)
+					horn(pass, tooth, 5.8, 23 - math.abs(j) * 9, ice, snow)
+				end
+				Style.makeCrystalCluster(pass, at * cf(1, 0, 2), azure)
+			elseif i % 2 == 1 then
 				Style.makeTree(
 					pass,
-					at * cf(0, 1, -3.54) * angle(0.07, i, 0.13 * s),
+					at * cf(0, 0, -3.54) * angle(0.07, i, 0.13 * s),
 					true,
-					8.53 - i / 3
+					8.53 - (i % 6) / 3
 				)
-			elseif i ~= 3 then
+			else
 				local shard = at * cf(-1.63, 0, 0) * angle(-0.17, i, 0.24 * s)
 				block(
 					pass,
@@ -1549,11 +1858,11 @@ local function frost(stage: Instance, z: number)
 					"neon"
 				)
 				block(pass, "Frost", shard * cf(0, 10.47, 0), size(4.43, 0.84, 4.14), snow)
-				Style.makeCrystalCluster(pass, at * cf(3.98, 1.26, 0.5) * roll(0.24 * s), ice)
+				Style.makeCrystalCluster(pass, at * cf(3.98, 0, 0.5) * roll(0.24 * s), ice)
 			end
 		end
-		for _, d in { 29, 91 } do
-			Style.lampPost(pass, verge(s, z - d, 22.92) * yaw(0.29), slate, azure)
+		for _, slot in { 1.5, 4.5, 7.5, 10.5 } do
+			Style.lampPost(pass, verge(s, z - step * slot, 23) * yaw(0.29), slate, azure)
 		end
 	end
 end
@@ -1656,13 +1965,18 @@ end
 local function fen(stage: Instance, z: number)
 	local marsh = folder(stage, "SunkenAbbey")
 	local theme = biomes[4]
+	local step = Config.stageLength / 6
 	for _, s in sides do
-		for i = 1, 3 do
-			local at = verge(s, z - 29 * i - 2 * s * i, 25.4)
-			local color = if i == 2 then hex("7823b1") else hex("15c38b")
+		local start = z + 4 * s
+		for i = 1, 6 do
+			local at = verge(s, start - (i - 0.5) * step, 27.5)
+			local color = if i % 3 == 2 then hex("7823b1") else hex("15c38b")
 			pool(marsh, at * yaw(0.08 * s), 26.81, 11.66, color, 4)
 			boardwalk(marsh, at * yaw(-0.16 * s))
-			local stoneAt = at * cf(s * 5, 8.52 + math.cos(i) * 2, 0) * angle(0.32, s * 0.35, 0.64)
+			local plinth = at * cf(1.5 * s, 0, -3.8)
+			local h = 6 + math.cos(i) * 2
+			block(marsh, "Buttress", plinth * cf(0, h / 2, 0), size(3.43, h, 3.2), theme.stone)
+			local stoneAt = plinth * cf(0, h + 1.6, 0) * angle(0.32, s * 0.35, 0.64)
 			block(marsh, "Runestone", stoneAt, size(3.27, 4.87, 2.47), ink)
 			block(
 				marsh,
@@ -1694,12 +2008,14 @@ local function fen(stage: Instance, z: number)
 				theme.stone
 			)
 		end
-		for i = 1, 2 do
-			local at = cf(Config.laneHalfWidth * s, 0, z - 38 * i + 5.76 * s)
+		for i = 1, 5 do
+			local at = cf(Config.laneHalfWidth * s, 0, start - step * i)
 				* yaw(if s == 1 then math.pi - 0.1 else -0.09)
 			brokenArch(marsh, at, if (i + s) % 3 == 0 then 21.29 else 14.61, theme)
 		end
-		ruinTower(marsh, verge(s, z - 61 + 8 * s, 36.73) * cf(0, 10, 0) * roll(0.18 * s), 24, theme)
+		for _, i in { 1.5, 4.5 } do
+			ruinTower(marsh, verge(s, start - i * step, 37) * roll(0.18 * s), 34, theme)
+		end
 	end
 end
 
@@ -1722,24 +2038,28 @@ end
 local function citadel(stage: Instance, z: number)
 	local pass = folder(stage, "FurnaceRoad")
 	local theme = biomes[5]
+	local length = Config.stageLength
+	-- Stop the lava short of the keep's battered tower bases.
+	local span = length - 28
+	local step = span / 4
 	for _, s in sides do
-		pool(pass, verge(s, z - 58, 25.46), 94, 10.39, hex("ff440b"), 5)
-		for i = 1, 2 do
-			local depth = z - 41 * i + 10 - 3 * s
-			cascade(pass, verge(s, depth, 30.13) * yaw(0.42 * s), true)
+		pool(pass, verge(s, z - 10 - span / 2, 26), span, 10.39, hex("ff440b"), 5)
+		for i = 0, 3 do
+			local depth = z - 35 - step * i - 5 * s
+			cascade(pass, verge(s, depth, 32) * yaw(0.32 * s), true)
 			local root = verge(s, depth + 14, 26.1)
 			block(pass, "Island", root * cf(0, 0.35, 0) * yaw(0.22), size(7.16, 0.86, 6.44), coal)
 			warFlag(pass, root * cf(0, 0.68, 0) * yaw(s * 0.73))
 		end
-		for i = 0, 2 do
-			local at = verge(s, z - 19 - i * 39, 23.67)
+		for i = 0, 4 do
+			local at = verge(s, z - 7 - i * step, 23.67)
 			Style.makeBrazier(pass, at, coal, flame)
 		end
-		for i = 1, 8 do
+		for i = 1, math.floor((length - 10) / 12) do
 			local crack = verge(s, z - i * 12, 20.43) * yaw(0.67 * math.sin(i))
 			for j = 0, 2 do
 				local joint = crack
-					* cf(1.38 * (j % 2), 0.13, j * 2.28)
+					* cf(1.38 * (j % 2), 0.06, j * 2.28)
 					* yaw(if j % 2 == 0 then 0.56 else -0.56)
 				block(pass, "Fissure", joint, size(1.13 - j * 0.21, 0.12, 3.25), coal)
 				block(
@@ -1752,15 +2072,23 @@ local function citadel(stage: Instance, z: number)
 			end
 		end
 	end
-	for i = 1, 2 do
-		local at = cf(0, 0, z - 45 * i - 2) * yaw(i * 0.22 - 0.33)
-		local height = if i == 1 then 36 else 45
+	local anchorX = 37.5
+	local lean = 0.15
+	for i, height in { 36, 45, 43 } do
+		local at = cf(0, 0, z - 7 - step * i) * yaw(if i == 2 then 0.17 else -0.11)
 		for _, s in sides do
-			local crag = at * cf(s * 34, 0, 0) * roll(0.15 * s)
+			local crag = at * cf(s * anchorX, 0, 0) * roll(lean * s)
 			horn(pass, crag, 13.82, height + 12, coal, theme.trim)
 			block(pass, "Shackle", crag * cf(0, height, 0), size(5.24, 2.51, 11.76), theme.trim)
 		end
-		chain(pass, at * cf(0, height, 0), 68 - height * 0.3, if i == 1 then 6.75 else 2.91, i == 1)
+		local reach = anchorX - height * math.sin(lean)
+		chain(
+			pass,
+			at * cf(0, height * math.cos(lean), 0),
+			2 * reach,
+			if i == 2 then 2.91 else 6.75,
+			i ~= 2
+		)
 	end
 end
 
@@ -1801,6 +2129,9 @@ local function keep(world: Instance, z: number)
 	local boss = folder(world, "CitadelKeep")
 	local base = cf(0, 0, z)
 	local trim = biomes[5].trim
+	-- Continue the floor past the last pair of curbs up to the recessed grille.
+	block(boss, "Foundation", base * cf(0, -2, -8), size(130, 4, 16), coal)
+	block(boss, "Threshold", base * cf(0, 0.13, -2), size(44, 0.26, 6), trim)
 	block(boss, "Blackwall", base * cf(0, 19, -10), size(130, 38, 9.11), soot)
 	block(boss, "Sanctum", base * cf(0, 24, -12), size(47, 48, 11.67), coal)
 	peak(boss, "Pediment", base * cf(0, 55, -10), size(44, 14.21, 16.36), coal)
@@ -1923,7 +2254,7 @@ local function daylight()
 	air.Parent = Lighting
 end
 
-function MapBuilder.build(parent: Instance): SpawnLocation
+function MapBuilder.build(parent: Instance): (SpawnLocation, Folder)
 	local previous = parent:FindFirstChild("World")
 	if previous and previous:IsA("Folder") then
 		previous:Destroy()
@@ -1935,7 +2266,7 @@ function MapBuilder.build(parent: Instance): SpawnLocation
 	local spawnPad = buildHub(world)
 	buildStages(world)
 	world.Parent = parent
-	return spawnPad
+	return spawnPad, world
 end
 
 return MapBuilder
