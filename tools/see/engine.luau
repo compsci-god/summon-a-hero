@@ -302,6 +302,73 @@ function Engine.new(): Engine
 	end
 
 	local settings = { patient = false }
+	local tags: { [string]: { any } } = {}
+	local instanceTags: { [any]: { [string]: boolean } } = {}
+	local tagAdded: { [string]: any } = {}
+	local tagRemoved: { [string]: any } = {}
+	local function addTag(item: any, tag: string)
+		if item == nil or type(tag) ~= "string" then
+			return
+		end
+		local owned = instanceTags[item]
+		if owned and owned[tag] then
+			return
+		end
+		if not owned then
+			owned = {}
+			instanceTags[item] = owned
+		end
+		owned[tag] = true
+		local list = tags[tag]
+		if not list then
+			list = {}
+			tags[tag] = list
+		end
+		table.insert(list, item)
+		if tagAdded[tag] then
+			tagAdded[tag]:Fire(item)
+		end
+	end
+	local function removeTag(item: any, tag: string)
+		local owned = instanceTags[item]
+		if not owned or not owned[tag] then
+			return
+		end
+		owned[tag] = nil
+		if next(owned) == nil then
+			instanceTags[item] = nil
+		end
+		local list = tags[tag]
+		if list then
+			local at = table.find(list, item)
+			if at then
+				table.remove(list, at)
+			end
+			if #list == 0 then
+				tags[tag] = nil
+			end
+		end
+		if tagRemoved[tag] then
+			tagRemoved[tag]:Fire(item)
+		end
+	end
+	local function hasTag(item: any, tag: string): boolean
+		local owned = instanceTags[item]
+		return (owned and owned[tag]) == true
+	end
+	local function clearTags(item: any)
+		local owned = instanceTags[item]
+		if not owned then
+			return
+		end
+		local names = {}
+		for tag in owned do
+			table.insert(names, tag)
+		end
+		for _, tag in names do
+			removeTag(item, tag)
+		end
+	end
 	local function new(class: string): any
 		local data: { [string]: any } = { Name = class, ClassName = class, Archivable = true }
 		if guiObjects[class] then
@@ -319,6 +386,7 @@ function Engine.new(): Engine
 				then ""
 				else nil
 			data.CanvasPosition = if class == "ScrollingFrame" then Vector2.zero else nil
+			data.CanvasSize = if class == "ScrollingFrame" then UDim2.fromScale(0, 2) else nil
 		elseif class == "ScreenGui" then
 			data.Enabled = true
 			data.DisplayOrder = 0
@@ -328,6 +396,11 @@ function Engine.new(): Engine
 			data.Value = 0
 		elseif class == "UIListLayout" then
 			data.Padding = roblox.UDim.new()
+		elseif class == "UIGridLayout" then
+			data.CellSize = UDim2.fromOffset(100, 100)
+			data.CellPadding = UDim2.fromOffset(5, 5)
+		elseif class == "Motor6D" then
+			data.Transform = roblox.CFrame.identity
 		end
 		local isPart = isA(class, "BasePart")
 		-- The screens list what somebody has set, so theirs get no other values.
@@ -496,7 +569,7 @@ function Engine.new(): Engine
 			local from = object:GetPivot():Inverse()
 			local function move(item: any)
 				if item:IsA("BasePart") then
-					item.CFrame = to * (from * item.CFrame)
+					item.CFrame = to * (from * (item.CFrame or roblox.CFrame.new()))
 				elseif item.ClassName == "Model" and item.WorldPivot then
 					item.WorldPivot = to * (from * item.WorldPivot)
 				end
@@ -507,6 +580,26 @@ function Engine.new(): Engine
 			else
 				data.WorldPivot = to
 			end
+		end
+		function methods.GetPrimaryPartCFrame()
+			local primary = data.PrimaryPart
+			assert(
+				primary,
+				"Model:GetPrimaryPartCFrame() failed because no PrimaryPart has been set"
+			)
+			return primary.CFrame
+		end
+		function methods.SetPrimaryPartCFrame(_, cf)
+			local primary = data.PrimaryPart
+			assert(
+				primary,
+				"Model:SetPrimaryPartCFrame() failed because no PrimaryPart has been set"
+			)
+			object:PivotTo(cf * (primary.PivotOffset or roblox.CFrame.new()))
+		end
+		function methods.MoveTo(_, position)
+			local pivot = object:GetPivot()
+			object:PivotTo(roblox.CFrame.new(position) * pivot.Rotation)
 		end
 		function methods.GetScale()
 			return data.Zoom or 1
@@ -620,6 +713,7 @@ function Engine.new(): Engine
 		end
 		function methods.Destroy()
 			fire("Destroying")
+			clearTags(object)
 			object.Parent = nil
 			for _, child in table.clone(children) do
 				child:Destroy()
@@ -629,12 +723,44 @@ function Engine.new(): Engine
 		for name in
 			string.gmatch(
 				"SetCoreGuiEnabled PreloadAsync Emit ChangeState AddItem "
-					.. "BindToClose Raycast Spherecast Blockcast SetNetworkOwner Clear AddTag "
+					.. "BindToClose Raycast Spherecast Blockcast SetNetworkOwner Clear "
 					.. "Play Stop Pause",
 				"%S+"
 			)
 		do
 			methods[name] = function() end
+		end
+		if class == "CollectionService" then
+			function methods.AddTag(_, item, tag)
+				addTag(item, tag)
+			end
+			function methods.RemoveTag(_, item, tag)
+				removeTag(item, tag)
+			end
+			function methods.HasTag(_, item, tag)
+				return hasTag(item, tag)
+			end
+			function methods.GetTagged(_, tag)
+				return if tags[tag] then table.clone(tags[tag]) else {}
+			end
+			function methods.GetInstanceAddedSignal(_, tag)
+				tagAdded[tag] = tagAdded[tag] or signal()
+				return tagAdded[tag]
+			end
+			function methods.GetInstanceRemovedSignal(_, tag)
+				tagRemoved[tag] = tagRemoved[tag] or signal()
+				return tagRemoved[tag]
+			end
+		else
+			function methods.AddTag(_, tag)
+				addTag(object, tag)
+			end
+			function methods.RemoveTag(_, tag)
+				removeTag(object, tag)
+			end
+			function methods.HasTag(_, tag)
+				return hasTag(object, tag)
+			end
 		end
 		for name in string.gmatch("IsMouseButtonPressed IsGamepadButtonDown IsKeyDown", "%S+") do
 			methods[name] = function()
@@ -918,7 +1044,8 @@ function Engine.new(): Engine
 			local cell, gap = grid.CellSize, grid.CellPadding
 			local cw = inside.w * cell.X.Scale + cell.X.Offset * s
 			local ch = inside.h * cell.Y.Scale + cell.Y.Offset * s
-			local gx, gy = gap.X.Offset * s, gap.Y.Offset * s
+			local gx = inside.w * gap.X.Scale + gap.X.Offset * s
+			local gy = inside.h * gap.Y.Scale + gap.Y.Offset * s
 			local columns = math.max(1, math.floor((inside.w + gx + 0.01) / (cw + gx)))
 			for i, item in row do
 				if item.child == object then
@@ -1133,6 +1260,54 @@ function Engine.new(): Engine
 		base[name] = roblox[name]
 	end
 	base.Enum = Enum
+	local function randomFromState(initialState: number): any
+		local s = if initialState == 0 then 123456789 else initialState
+		local function nextU32(): number
+			s = bit32.bxor(s, bit32.lshift(s, 13))
+			s = bit32.bxor(s, bit32.rshift(s, 17))
+			s = bit32.bxor(s, bit32.lshift(s, 5))
+			return s
+		end
+		local rng: any = {}
+		function rng:NextNumber(min: number?, max: number?): number
+			local u = nextU32() / 4294967296
+			if min == nil then
+				return u
+			elseif max == nil then
+				return u * min
+			end
+			return min + u * (max - min)
+		end
+		function rng:NextInteger(min: number, max: number): number
+			local lo = math.min(math.floor(min), math.floor(max))
+			local hi = math.max(math.floor(min), math.floor(max))
+			return lo + (nextU32() % (hi - lo + 1))
+		end
+		function rng:NextUnitVector(): any
+			local z = rng:NextNumber(-1, 1)
+			local theta = rng:NextNumber(0, math.pi * 2)
+			local r = math.sqrt(math.max(0, 1 - z * z))
+			return roblox.Vector3.new(r * math.cos(theta), z, r * math.sin(theta))
+		end
+		function rng:Shuffle(t: { any })
+			for i = #t, 2, -1 do
+				local j = rng:NextInteger(1, i)
+				t[i], t[j] = t[j], t[i]
+			end
+		end
+		function rng:Clone(): any
+			return randomFromState(s)
+		end
+		return rng
+	end
+	local function makeRandom(seed: number?): any
+		local s = if seed ~= nil then math.floor(seed) % 4294967296 else 123456789
+		local rng = randomFromState(s)
+		-- Warm up once so sequential seeds produce uncorrelated first draws.
+		rng:NextNumber()
+		return rng
+	end
+	base.Random = { new = makeRandom }
 	base.RaycastParams = {
 		new = function()
 			return { AddToFilter = function() end }

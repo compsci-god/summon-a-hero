@@ -136,7 +136,7 @@ local function describe(object: any): any
 end
 
 local function copy(value: any): any
-	if type(value) ~= "table" or value.IsA then
+	if type(value) ~= "table" or value.IsA or value.EnumType ~= nil then
 		return value
 	end
 	local made = {}
@@ -237,15 +237,37 @@ function Client.open(
 
 	local storage = service("ReplicatedStorage")
 	storage.Code = { Shared = engine.handle("src/shared") }
-	for name, item in project.tree.ReplicatedStorage do
-		if type(item) == "table" and item["$className"] == "RemoteEvent" then
-			local remote = new("RemoteEvent")
-			remote.Name = name
-			remote.Parent = storage
+	local function createProjectRemotes(parent: any, spec: any, skipShared: boolean)
+		for name, item in spec do
+			if string.sub(name, 1, 1) == "$" or (skipShared and name == "Shared") then
+				continue
+			end
+			if type(item) ~= "table" then
+				continue
+			end
+			local className = item["$className"]
+			if className == "RemoteEvent" then
+				if not parent:FindFirstChild(name) then
+					local remote = new("RemoteEvent")
+					remote.Name = name
+					remote.Parent = parent
+				end
+			elseif className == "Folder" then
+				local folder = parent:FindFirstChild(name)
+				if not folder then
+					folder = new("Folder")
+					folder.Name = name
+					folder.Parent = parent
+				end
+				createProjectRemotes(folder, item, false)
+			end
 		end
 	end
+	if type(project.tree.ReplicatedStorage) == "table" then
+		createProjectRemotes(storage, project.tree.ReplicatedStorage, true)
+	end
 
-	if map and hasFarm then
+	if map then
 		Place.load(engine, map, {})
 		if not base.workspace:FindFirstChildOfClass("Terrain") then
 			new("Terrain").Parent = base.workspace
@@ -420,6 +442,12 @@ function Client.open(
 	end
 	http.JSONDecode = function(_, text)
 		return serde.decode("json", text)
+	end
+	local guidCount = 0
+	http.GenerateGUID = function(_, wrapInCurlyBraces: boolean?)
+		guidCount += 1
+		local id = string.format("00000000-0000-4000-8000-%012X", guidCount)
+		return if wrapInCurlyBraces == false then id else "{" .. id .. "}"
 	end
 	service("Debris").AddItem = function(_, item, seconds)
 		engine.later(seconds or 10, function()
@@ -660,9 +688,13 @@ function Client.open(
 			return
 		end
 		remote.FireServer = function(_, ...)
-			engine.later(lag, function(...)
-				remote.OnServerEvent:Fire(player, ...)
-			end, ...)
+			local sent = table.pack(...)
+			for i = 1, sent.n do
+				sent[i] = copy(sent[i])
+			end
+			engine.later(lag, function()
+				remote.OnServerEvent:Fire(player, table.unpack(sent, 1, sent.n))
+			end)
 		end
 		remote.FireAllClients = function(_, ...)
 			local sent = table.pack(...)
@@ -677,7 +709,7 @@ function Client.open(
 			remote:FireAllClients(...)
 		end
 	end
-	for _, remote in storage:GetChildren() do
+	for _, remote in storage:GetDescendants() do
 		wireRemote(remote)
 	end
 	if not hasFarm then
@@ -1110,7 +1142,20 @@ function Client.open(
 				return item.Text
 			end
 		end
-		return if button.Text ~= "" then button.Text else nil
+		if type(button.Text) == "string" and button.Text ~= "" then
+			return button.Text
+		end
+		for _, item in button:GetDescendants() do
+			if
+				item:IsA("TextLabel")
+				and type(item.Text) == "string"
+				and item.Text ~= ""
+				and item.Visible
+			then
+				return item.Text
+			end
+		end
+		return nil
 	end
 
 	-- Every button a player could press now, front first. A popup stops at itself.
@@ -1161,8 +1206,7 @@ function Client.open(
 				and Scene.place(item.Parent)
 			local away = if at then (at - origin.Position).Magnitude else math.huge
 			if at and away <= item.MaxActivationDistance then
-				local key = if tostring(item.Exclusivity)
-						== "Enum.ProximityPromptExclusivity.AlwaysShow"
+				local key = if item.Exclusivity and item.Exclusivity.Name == "AlwaysShow"
 					then tostring(item)
 					else item.KeyboardKeyCode.Name
 				if not nearest[key] or away < nearest[key].away then
@@ -1234,8 +1278,15 @@ function Client.open(
 			button.Triggered:Fire(player)
 			return t.wait()
 		end
+		local hasActivated = button:_hears("Activated")
 		for _, event in { "MouseButton1Down", "MouseButton1Up", "Activated" } do
-			button[event]:Fire()
+			if button:_hears(event) then
+				button[event]:Fire()
+				check()
+			end
+		end
+		if not hasActivated and button:_hears("MouseButton1Click") then
+			button.MouseButton1Click:Fire()
 			check()
 		end
 		t.wait()
@@ -1445,6 +1496,10 @@ function Client.open(
 	function t.printed(): { string }
 		return engine.printed
 	end
+	t._base = base
+	t._require = function(module: any)
+		return engine.require(if module.ClassName == "ModuleScript" then module else module.Path)
+	end
 	return t
 end
 
@@ -1459,16 +1514,22 @@ function Client.play(
 	parts: { string }?
 ): string?
 	local before = #shots
+	local t = Client.open(screenNamed(size), shots, name, map, parts)
+	local base = t._base
 	local flow = luau.load(source, {
 		debugName = name,
 		environment = {
+			game = base.game,
+			workspace = base.workspace,
+			Instance = base.Instance,
+			Enum = base.Enum,
+			require = t._require,
 			Vector3 = roblox.Vector3,
 			CFrame = roblox.CFrame,
 			Color3 = roblox.Color3,
 		},
 		injectGlobals = true,
 	})()
-	local t = Client.open(screenNamed(size), shots, name, map, parts)
 	local ok, result = pcall(flow, t)
 	if not ok then
 		pcall(t.see, "It stopped here")

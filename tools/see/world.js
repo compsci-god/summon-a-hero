@@ -110,6 +110,21 @@ const shapes={
   Block:()=>new T.BoxGeometry(1,1,1),
   Ball:()=>new T.SphereGeometry(.5,32,20),
   Cylinder:()=>new T.CylinderGeometry(.5,.5,1,32).rotateZ(-Math.PI/2),
+  // Classic Roblox R6 head: rounded vertical cylinder inside unit bounds [-0.5, 0.5].
+  Head:()=>{
+    const profile=[
+      new T.Vector2(0,-.5),
+      new T.Vector2(.34,-.5),
+      new T.Vector2(.46,-.44),
+      new T.Vector2(.5,-.32),
+      new T.Vector2(.5,.32),
+      new T.Vector2(.46,.44),
+      new T.Vector2(.34,.5),
+      new T.Vector2(0,.5),
+    ];
+    const shape=new T.LatheGeometry(profile,24);
+    return shape;
+  },
   // The tall side of a wedge is at its back, +Z.
   WedgePart:()=>{
     const p=[[-.5,-.5,-.5],[.5,-.5,-.5],[-.5,-.5,.5],[.5,-.5,.5],[-.5,.5,.5],[.5,.5,.5]];

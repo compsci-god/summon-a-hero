@@ -61,6 +61,7 @@ local function part(parts: { any }, item: any)
 	-- Blender previews keep the linear glTF maps alongside the local color map.
 	local localSkin = skin and string.match(tostring(skin.ColorMap), "^local://")
 	local shape = item:FindFirstChildOfClass("SpecialMesh")
+	local meshType = shape and word(shape.MeshType)
 	local class = item.ClassName
 	local materialName = word(item.Material)
 	local studs: string? = nil
@@ -76,15 +77,27 @@ local function part(parts: { any }, item: any)
 			studs = "top"
 		end
 	end
+	local size = item.Size
+	if shape then
+		if meshType == "Head" then
+			local base = math.min(item.Size.X, item.Size.Y, item.Size.Z)
+			size = roblox.Vector3.new(base, item.Size.Y, item.Size.Z)
+				* (shape.Scale or roblox.Vector3.new(1, 1, 1))
+		elseif shape.Scale then
+			size = item.Size * shape.Scale
+		end
+	end
 	table.insert(parts, {
 		name = item.Name,
 		shape = if class == "WedgePart" or class == "CornerWedgePart"
 			then class
-			elseif shape and word(shape.MeshType) == "Sphere" then "Ball"
+			elseif meshType == "Sphere" then "Ball"
+			elseif meshType == "Head" then "Head"
+			elseif meshType == "Cylinder" then "Cylinder"
 			else word(item.Shape),
 		mesh = if class == "MeshPart" then id(item.MeshId) else nil,
 		frame = frame(item.CFrame),
-		size = vector(if shape and shape.Scale then item.Size * shape.Scale else item.Size),
+		size = vector(size),
 		color = color(item.Color),
 		material = materialName,
 		studs = studs,
